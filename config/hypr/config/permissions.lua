@@ -1,0 +1,1 @@
+-- Default Hyprland permissions.

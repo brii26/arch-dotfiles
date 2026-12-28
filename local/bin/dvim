@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+dir="$(fd -H -t d | fzf \
+    --preview 'tree -L 2 -C {} || ls -la --color=always {}' \
+    --preview-window=right:50%:wrap)"
+
+[[ -n "$dir" ]] && exec nvim --cmd "cd $dir" -c "Neotree toggle"

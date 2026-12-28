@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repos="$(fd -H -t d '^\.git$' "$HOME" --exclude '.github' --exclude '.*/*' --prune | xargs -r -n1 dirname)"
+[[ -n "$repos" ]] || { echo "No repos found"; exit 1; }
+
+repo="$(printf '%s\n' "$repos" | fzf \
+    --preview 'tree -L 2 -C {} || ls -la --color=always {}' \
+    --preview-window=right:50%:wrap)"
+
+[[ -n "$repo" ]] && exec nvim "$repo" -c "Neotree toggle"

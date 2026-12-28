@@ -1,0 +1,48 @@
+/*
+ * Rofi Colors – Enhanced Material You Mapping 2
+ * Generated with Matugen
+ */
+
+* {
+    bg0: #111318;
+    bg1: #111318;
+    bg2: #282a2f;
+    bg3: #32353a;
+
+    fg0: #e1e2e9;
+    fg1: #e1e2e9;
+    fg2: #c4c6cf;
+    fg3: #43474e;
+
+    accent: #a6c8ff;
+    accent-fg: #02315f;
+    accent-alt: #234776;
+
+    secondary: #bdc7dc;
+    tertiary: #dabde2;
+
+    active: #a6c8ff;
+    active-fg: #02315f;
+    urgent: #ffb4ab;
+    urgent-fg: #690005;
+    warning: #93000a;
+    success: #dabde2;
+    info: #3d5f90;
+
+    hover-bg: #282a2f;
+    hover-fg: #e1e2e9;
+    selected-bg: #234776;
+    selected-fg: #d5e3ff;
+    disabled-bg: #0c0e13;
+    disabled-fg: #43474e;
+
+    border: #8d9199;
+    border-focus: #a6c8ff;
+    border-active: #bdc7dc;
+    border-urgent: #ffb4ab;
+
+    highlight: #dabde2;
+    shadow: #000000;
+    selection-outline: #a6c8ff;
+}
+

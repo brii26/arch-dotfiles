@@ -1,0 +1,18 @@
+# Python & Zsh caches
+__pycache__/
+*.pyc
+*.zwc
+.zcompdump*
+
+# Backups & OS noise
+backups/
+*.bak
+*.bak-*
+.DS_Store
+
+# Never commit credentials or private keys
+*auth*
+*.key
+*.pem
+.git-credentials
+.env

@@ -1,0 +1,18 @@
+[user]
+	email = 109451873+brii26@users.noreply.github.com
+	name = Brian Ricardo Tamin
+[credential "https://github.com"]
+	helper = 
+	helper = !/usr/bin/gh auth git-credential
+[credential "https://gist.github.com"]
+	helper = 
+	helper = !/usr/bin/gh auth git-credential
+[filter "lfs"]
+	smudge = git-lfs smudge -- %f
+	process = git-lfs filter-process
+	required = true
+	clean = git-lfs clean -- %f
+[credential]
+	helper = store
+[url "git@ssh.bitbucket.org:"]
+	insteadOf = https://bitbucket.org/

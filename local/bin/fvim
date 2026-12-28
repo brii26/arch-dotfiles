@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+file="$(fd -H -t f | fzf --preview 'cat {}')"
+[[ -n "$file" ]] && exec nvim "$file"

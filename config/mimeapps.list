@@ -1,0 +1,22 @@
+[Default Applications]
+inode/directory=org.kde.dolphin.desktop
+inode/symlink=signon-ui.desktop
+application/vnd.microsoft.portable-executable=amdgpu_top.desktop
+application/x-zerosize=code.desktop
+x-scheme-handler/clickup=ClickUp.desktop
+x-scheme-handler/claude-cli=claude-code-url-handler.desktop
+text/html=chromium.desktop
+x-scheme-handler/http=chromium.desktop
+x-scheme-handler/https=chromium.desktop
+x-scheme-handler/about=chromium.desktop
+x-scheme-handler/unknown=chromium.desktop
+x-scheme-handler/rpi-imager=com.raspberrypi.rpi-imager-uri-handler.desktop
+application/pdf=libreoffice-draw.desktop
+
+[Added Associations]
+application/pdf=firefox.desktop;krita_pdf.desktop;libreoffice-draw.desktop;
+inode/symlink=signon-ui.desktop;
+application/vnd.microsoft.portable-executable=amdgpu_top.desktop;
+image/png=krita_png.desktop;firefox.desktop;
+application/x-zerosize=code.desktop;
+image/jpeg=firefox.desktop;

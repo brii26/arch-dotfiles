@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+WALL_DIR="$HOME/Pictures/Wallpaper"
+SDDM_BG="/usr/share/sddm/themes/Andromeda/assets/bg.jpg"
+
+cd "$WALL_DIR"
+shopt -s nullglob
+
+selected="$(
+    for file in *.jpg *.png *.mp4; do
+        printf '%s\0icon\x1f%s\n' "$file" "$file"
+    done | rofi -dmenu \
+        -p "" \
+        -show-icons \
+        -scroll-method 2 \
+        -theme "$HOME/.config/rofi/wallpaper-selection.rasi"
+)"
+
+[[ -n "$selected" ]] || exit 0
+
+full_path="$WALL_DIR/$selected"
+ext="${selected##*.}"
+
+pkill xwinwrap 2>/dev/null || true
+pkill mpvpaper 2>/dev/null || true
+
+if [[ "$ext" == "mp4" ]]; then
+    ln -sfn "$full_path" "$WALL_DIR/.current_wallpaper"
+    tmp_frame="/tmp/current_wallpaper_frame.jpg"
+    ffmpeg -i "$full_path" -vframes 1 -q:v 2 "$tmp_frame" -y >/dev/null 2>&1
+    wal -i "$tmp_frame" -n -q
+    [[ -w "$SDDM_BG" ]] && cp "$tmp_frame" "$SDDM_BG"
+    monitor="$(hyprctl monitors -j | jq -r '.[0].name')"
+    nohup mpvpaper -o "--loop --no-audio --panscan=1.0 --no-keepaspect" "$monitor" "$full_path" >/dev/null 2>&1 &
+else
+    "$HOME/.local/bin/walset-backend" "$selected"
+    [[ -w "$SDDM_BG" ]] && cp "$full_path" "$SDDM_BG"
+fi

@@ -1,0 +1,11 @@
+# pipx
+pipx:hyprconf2lua
+
+# uv tools
+uv:graphifyy
+
+# npm global (~/.npm-global)
+npm:@openai/codex
+npm:@google/gemini-cli
+npm:n8n
+npm:pnpm

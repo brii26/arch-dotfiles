@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Apply a static wallpaper using Hyprpaper 0.8+, then update the theme.
+set -u
+
+state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/walset"
+mkdir -p "$state_dir"
+exec >>"$state_dir/walset.log" 2>&1
+
+notify() { notify-send "$1" "$2" || true; }
+fail() {
+    printf '%s\n' "$1" >&2
+    notify "Wallpaper gagal diganti" "$1 — log: $state_dir/walset.log"
+    exit 1
+}
+
+[[ $# == 1 ]] || fail 'Usage: walset-backend <image filename or path>'
+case "$1" in
+    /*) image_path="$1" ;;
+    *) image_path="$HOME/Pictures/Wallpaper/$1" ;;
+esac
+[[ -f "$image_path" ]] || fail "File tidak ditemukan: $image_path"
+
+# A config reload does not rerun Hyprland's autostart commands.
+if ! hyprctl hyprpaper listactive; then
+    if ! pgrep -x hyprpaper >/dev/null; then
+        nohup hyprpaper </dev/null >>"$state_dir/hyprpaper.log" 2>&1 &
+    fi
+    ready=false
+    for ((attempt = 0; attempt < 30; attempt++)); do
+        if hyprctl hyprpaper listactive; then
+            ready=true
+            break
+        fi
+        sleep 0.1
+    done
+    "$ready" || fail "Hyprpaper belum siap. Cek $state_dir/hyprpaper.log"
+fi
+
+# preload/unload were removed; wallpaper now loads the image itself.
+hyprctl hyprpaper wallpaper "eDP-1,$image_path,cover" || fail 'Hyprpaper menolak wallpaper'
+ln -sfn "$image_path" "$HOME/Pictures/Wallpaper/.current_static_wallpaper"
+ln -sfn "$image_path" "$HOME/Pictures/Wallpaper/.current_wallpaper"
+
+theme_ok=true
+wal -i "$image_path" -n -t -e || theme_ok=false
+matugen image "$image_path" || theme_ok=false
+if command -v pywal-spicetify >/dev/null; then
+    pywal-spicetify SharkBlue || theme_ok=false
+fi
+
+if "$theme_ok"; then
+    notify 'Theme Applied' "Wallpaper: ${image_path##*/}"
+else
+    notify 'Wallpaper sudah diganti' "Sebagian tema warna gagal; cek $state_dir/walset.log"
+fi

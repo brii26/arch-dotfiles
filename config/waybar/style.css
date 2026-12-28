@@ -1,0 +1,46 @@
+@import url("/home/brianrt/.cache/wal/colors-waybar.css");
+@import url("colors.css");
+
+* {
+    font-family: "Radio Canada Big", sans-serif;
+    font-weight: bold;
+    font-size: 13px;
+    border-radius: 100px;
+}
+
+window#waybar {
+    background-color: transparent;
+    margin: 0;
+}
+
+#workspaces {
+    background-color: black;
+}
+
+#workspaces button {
+    color: white;
+}
+
+/* Left modules */
+#backlight,
+#pulseaudio {
+    margin-left: 12px;
+}
+
+/* Right modules */
+#custom-network,
+#battery,
+#clock {
+    margin-right: 12px;
+}
+
+#battery,
+#pulseaudio,
+#backlight,
+#custom-network,
+#clock,
+#custom-media {
+    color: white;
+    background-color: black;
+    padding: 0 15px;
+}
