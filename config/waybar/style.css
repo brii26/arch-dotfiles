@@ -1,4 +1,4 @@
-@import url("colors.css");
+/* Hardcoded black & white monochrome styling (independent of themeset). */
 
 * {
     font-family: "Radio Canada Big", sans-serif;
@@ -13,21 +13,31 @@ window#waybar {
 }
 
 #workspaces {
-    background-color: @background;
-    border: 1px solid @outline_variant;
+    background-color: #0a0a0a;
+    border: 1px solid #2e2e2e;
     padding: 0 6px;
 }
 
 #workspaces button {
-    color: @on_surface_variant;
+    color: #6e6e6e;
+    background: transparent;
+    box-shadow: none;
+    text-shadow: none;
+}
+
+#workspaces button:hover {
+    color: #d4d4d4;
+    background: transparent;
+    box-shadow: none;
+    text-shadow: none;
 }
 
 #workspaces button.active {
-    color: @primary;
+    color: #ffffff;
 }
 
 #workspaces button.urgent {
-    color: @error;
+    color: #ffffff;
 }
 
 /* Left modules */
@@ -49,8 +59,18 @@ window#waybar {
 #custom-network,
 #clock,
 #custom-media {
-    color: @on_surface;
-    background-color: @background;
-    border: 1px solid @outline_variant;
+    color: #ffffff;
+    background-color: #0a0a0a;
+    border: 1px solid #2e2e2e;
     padding: 0 15px;
+}
+
+tooltip {
+    background-color: #0a0a0a;
+    border: 1px solid #2e2e2e;
+    border-radius: 12px;
+}
+
+tooltip label {
+    color: #ffffff;
 }

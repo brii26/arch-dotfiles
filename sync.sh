@@ -9,7 +9,7 @@ PUSH=false
 log() { printf '==> %s\n' "$1"; }
 
 log "Syncing home & shell dotfiles"
-for f in .zshrc .zshenv .p10k.zsh .bashrc .bash_profile .profile .gitconfig; do
+for f in .zshrc .zshenv .p10k.zsh .dircolors .bashrc .bash_profile .profile .gitconfig; do
     [[ -f "$HOME/$f" ]] && cp -a "$HOME/$f" "$REPO_DIR/home/$f"
 done
 sed -i "s|$HOME|\$HOME|g" \

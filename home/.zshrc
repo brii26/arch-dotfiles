@@ -31,6 +31,10 @@ if [[ -r "$HOME/.p10k.zsh" ]]; then
 fi
 
 # Environment & PATH
+if (( $+commands[dircolors] )) && [[ -r "$HOME/.dircolors" ]]; then
+    eval "$(dircolors -b "$HOME/.dircolors")"
+fi
+
 export NVM_DIR="$HOME/.nvm"
 export PNPM_HOME="$HOME/.local/share/pnpm"
 export PUB_CACHE="/opt/pub-cache"

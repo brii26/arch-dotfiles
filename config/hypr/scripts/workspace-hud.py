@@ -37,7 +37,7 @@ RUNTIME_DIR = Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp")
 PID_FILE = RUNTIME_DIR / "hypr-workspace-hud.pid"
 LOCK_FILE = RUNTIME_DIR / "hypr-workspace-hud.lock"
 FIFO_FILE = RUNTIME_DIR / "hypr-workspace-hud.fifo"
-THEME_CSS_PATH = CONFIG_HOME / "waybar/colors.css"
+THEME_CSS_PATH = CONFIG_HOME / "gtk-3.0/colors.css"
 KITTY_LABELS_FILE = STATE_HOME / "kitty-labels/labels.json"
 
 TERMINAL_CLASSES = {
