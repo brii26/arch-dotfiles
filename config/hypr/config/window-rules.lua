@@ -89,7 +89,7 @@ hl.window_rule({
     match = {
         class = "^(kitty)$",
     },
-    opacity = "0.9 override 0.9 override 0.9 override",
+    opacity = "0.95 override 0.78 override 0.95 override",
 })
 
 hl.window_rule({

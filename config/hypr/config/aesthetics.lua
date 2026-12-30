@@ -4,13 +4,13 @@ hl.config({
     general = {
         gaps_in = 4,
         gaps_out = 8,
-        border_size = 2,
+        border_size = 0,
         resize_on_border = false,
         allow_tearing = false,
         layout = "dwindle",
         col = {
-            active_border = colors.primary,
-            inactive_border = "rgba(00000000)",
+            active_border = colors.outline,
+            inactive_border = colors.surface_container,
         },
     },
 })
@@ -21,6 +21,8 @@ hl.config({
         rounding_power = 2.5,
         active_opacity = 1,
         inactive_opacity = 1,
+        dim_inactive = true,
+        dim_strength = 0.18,
         shadow = {
             enabled = false,
             range = 4,
