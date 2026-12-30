@@ -257,15 +257,6 @@ window,
     color: {tokens['on_surface_variant']};
 }}
 
-.hud-meta {{
-    font-size: 10px;
-    font-weight: 700;
-    color: {tokens['primary']};
-    background-color: #12131a;
-    border-radius: 999px;
-    padding: 1px 8px;
-}}
-
 .ws-section {{
     margin-bottom: 8px;
     padding-left: 8px;
@@ -529,16 +520,11 @@ class WorkspaceHUD:
         sorted_special = sorted(special_groups.items(), key=lambda kv: kv[0])
 
         total_ws = len(sorted_normal) + len(sorted_special)
-        total_apps = sum(len(items) for _, (_, items) in sorted_normal) + sum(len(items) for _, items in sorted_special)
 
         # Compact top header.
-        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
         header.get_style_context().add_class("hud-header")
         header.pack_start(self._make_label("◈ WORKSPACES", ["hud-title"]), False, False, 0)
-        spacer = Gtk.Box()
-        header.pack_start(spacer, True, True, 0)
-        meta_text = f"{total_ws} ws · {total_apps} win" if total_apps else "empty"
-        header.pack_end(self._make_label(meta_text, ["hud-meta"]), False, False, 0)
         self.card.pack_start(header, False, False, 0)
 
         if total_ws == 0:
