@@ -259,11 +259,14 @@ window,
 
 .ws-section {{
     margin-bottom: 8px;
-    padding-left: 8px;
+    padding: 3px 10px;
     border-left: 2px solid #1f222b;
 }}
 
 .ws-section.ws-active {{
+    background-color: #181b24;
+    border-radius: 8px;
+    padding: 6px 10px;
     border-left: 2px solid {tokens['primary']};
 }}
 
