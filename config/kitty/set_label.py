@@ -114,7 +114,7 @@ def handle_result(args: list[str], answer: str, target_window_id: int, boss: Any
         "--type",
         "line",
         "--message",
-        "Terminal label (kosongkan + Enter untuk hapus, Esc untuk batal):",
+        "Insert label name:",
         "--prompt",
         "● ",
         "--title",
