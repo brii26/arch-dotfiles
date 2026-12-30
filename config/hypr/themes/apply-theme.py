@@ -276,6 +276,30 @@ def write_gtk_css(theme: dict, tokens: dict[str, str]) -> None:
     atomic_write(CONFIG_HOME / "gtk-3.0/colors.css", css)
     atomic_write(CONFIG_HOME / "gtk-4.0/colors.css", css)
 
+    gtk_theme = "adw-gtk3" if theme["mode"] == "light" else "adw-gtk3-dark"
+    prefer_dark = "0" if theme["mode"] == "light" else "1"
+    for rel in ("gtk-3.0/settings.ini", "gtk-4.0/settings.ini"):
+        ini_path = CONFIG_HOME / rel
+        if not ini_path.is_file():
+            continue
+        out_lines = []
+        seen_theme = False
+        seen_dark = False
+        for line in ini_path.read_text(encoding="utf-8").splitlines():
+            if line.startswith("gtk-theme-name="):
+                out_lines.append(f"gtk-theme-name={gtk_theme}")
+                seen_theme = True
+            elif line.startswith("gtk-application-prefer-dark-theme="):
+                out_lines.append(f"gtk-application-prefer-dark-theme={prefer_dark}")
+                seen_dark = True
+            else:
+                out_lines.append(line)
+        if not seen_theme:
+            out_lines.append(f"gtk-theme-name={gtk_theme}")
+        if not seen_dark:
+            out_lines.append(f"gtk-application-prefer-dark-theme={prefer_dark}")
+        atomic_write(ini_path, "\n".join(out_lines) + "\n")
+
 
 def write_swaync_css(theme: dict, tokens: dict[str, str]) -> bool:
     swaync_dir = CONFIG_HOME / "swaync"
