@@ -23,7 +23,7 @@ hl.window_rule({
 local workspace_apps = {
     ["special:music"] = "spotify",
     ["special:trades"] = "tradingview",
-    ["special:code"] = "code",
+    ["special:code"] = "zeditor",
 }
 
 hl.on("workspace.created", function(workspace)
@@ -88,7 +88,7 @@ hl.window_rule({
 hl.window_rule({
     name = "workspace_special_code",
     match = {
-        initial_title = "^(.*Visual Studio Code.*)$",
+        class = "^(dev\\.zed\\.Zed)$",
     },
     workspace = "special:code",
 })
