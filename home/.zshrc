@@ -66,6 +66,19 @@ alias rotate-monitor='"$HOME/.config/hypr/rotate-monitor.sh"'
 alias devauto="$HOME/automations/personal-assistant/dev-auto.sh"
 alias dot-sync="$HOME/.dotfiles/sync.sh"
 
+# Set or clear the top-left Kitty terminal label (`label FE Admin`, or `label` to clear).
+label() {
+    local text="$*"
+    if [[ "$text" == "-c" || "$text" == "--clear" ]]; then
+        text=""
+    fi
+    local b64=""
+    if [[ -n "$text" ]]; then
+        b64="$(printf '%s' "$text" | base64 | tr -d '\n')"
+    fi
+    printf '\033]1337;SetUserVar=terminal_label=%s\007' "$b64"
+}
+
 # Reload .zshrc in-place on Kitty's Super+R escape sequence without losing typed input.
 function _brian_reload_zsh_config() {
     local saved_buffer=$BUFFER saved_cursor=$CURSOR
