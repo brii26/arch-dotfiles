@@ -150,14 +150,31 @@ def parse_theme_tokens() -> dict[str, str]:
     return tokens
 
 
-def read_explicit_kitty_labels() -> set[str]:
+def read_explicit_kitty_labels() -> tuple[dict[str, set[str]], set[str]]:
     if not KITTY_LABELS_FILE.is_file():
-        return set()
+        return {}, set()
     try:
         data = json.loads(KITTY_LABELS_FILE.read_text(encoding="utf-8"))
-        return {str(x).strip() for x in data.get("labels", []) if str(x).strip()}
+        by_pid: dict[str, set[str]] = {}
+        raw_map = data.get("by_pid")
+        if isinstance(raw_map, dict):
+            for k, v in raw_map.items():
+                if isinstance(v, list):
+                    by_pid[str(k)] = {str(x).strip() for x in v if str(x).strip()}
+        flat = {str(x).strip() for x in data.get("labels", []) if str(x).strip()}
+        return by_pid, flat
     except Exception:
-        return set()
+        return {}, set()
+
+
+def is_labeled_terminal(client: dict[str, Any], labels_by_pid: dict[str, set[str]], flat_labels: set[str]) -> bool:
+    title = (client.get("title") or "").strip()
+    if not title:
+        return False
+    pid = str(client.get("pid") or "")
+    if pid and pid in labels_by_pid:
+        return title in labels_by_pid[pid]
+    return title in flat_labels
 
 
 def is_terminal_client(client: dict[str, Any]) -> bool:
@@ -471,13 +488,16 @@ class WorkspaceHUD:
         except Exception:
             pass
 
-        explicit_labels = read_explicit_kitty_labels()
+        labels_by_pid, flat_labels = read_explicit_kitty_labels()
 
         normal_groups: dict[int, tuple[str, list[dict[str, Any]]]] = {}
         special_groups: dict[str, list[dict[str, Any]]] = {}
 
         for client in clients:
             if not client.get("mapped", True):
+                continue
+            # Hide unlabeled terminals to keep the HUD noise-free.
+            if is_terminal_client(client) and not is_labeled_terminal(client, labels_by_pid, flat_labels):
                 continue
             ws = client.get("workspace") or {}
             ws_name = str(ws.get("name") or "")
@@ -564,24 +584,12 @@ class WorkspaceHUD:
 
                 if is_terminal_client(client):
                     raw_t = (client.get("title") or "").strip()
-                    is_labeled = raw_t in explicit_labels
-                    display = truncate_text(format_terminal_title(raw_t), 22)
-                    bullet_char = "▸" if is_focused else ("●" if is_labeled else "◦")
-                    bullet_cls = ["app-bullet"]
-                    if is_focused:
-                        bullet_cls.append("bullet-focused")
-                    elif is_labeled:
-                        bullet_cls.append("bullet-labeled")
-                    else:
-                        bullet_cls.append("bullet-term")
+                    display = truncate_text(raw_t, 22)
+                    bullet_char = "▸" if is_focused else "●"
+                    bullet_cls = ["app-bullet", "bullet-focused" if is_focused else "bullet-labeled"]
+                    name_cls = ["app-name", "name-focused" if is_focused else "name-labeled"]
+                    tag_color = self._tokens["primary"]
 
-                    name_cls = ["app-name"]
-                    if is_focused:
-                        name_cls.append("name-focused")
-                    elif is_labeled:
-                        name_cls.append("name-labeled")
-
-                    tag_color = self._tokens["primary"] if is_labeled else self._tokens["on_surface_variant"]
                     row.pack_start(self._make_label(bullet_char, bullet_cls), False, False, 0)
                     lbl = Gtk.Label()
                     lbl.set_xalign(0.0)

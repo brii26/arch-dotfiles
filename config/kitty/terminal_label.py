@@ -34,8 +34,18 @@ def ensure_patched() -> None:
     setattr(TabManager, _PATCH_ATTR, True)
 
 
+def _pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
 def _persist_labels(boss: Any) -> None:
-    """Persist active explicit labels so the Hyprland workspace HUD highlights labeled terminals."""
+    """Persist active explicit labels per Kitty PID so multiple Kitty processes never clobber each other."""
     try:
         labels: list[str] = []
         for tm in boss.os_window_map.values():
@@ -43,10 +53,29 @@ def _persist_labels(boss: Any) -> None:
                 name = (tab.name or "").strip()
                 if name and name not in labels:
                     labels.append(name)
+
+        by_pid: dict[str, list[str]] = {}
+        if _STATE_FILE.is_file():
+            try:
+                existing = json.loads(_STATE_FILE.read_text(encoding="utf-8"))
+                raw_map = existing.get("by_pid")
+                if isinstance(raw_map, dict):
+                    for k, v in raw_map.items():
+                        if k.isdigit() and _pid_alive(int(k)) and isinstance(v, list):
+                            by_pid[k] = [str(x).strip() for x in v if str(x).strip()]
+            except Exception:
+                pass
+
+        my_pid = str(os.getpid())
+        if labels:
+            by_pid[my_pid] = labels
+        else:
+            by_pid.pop(my_pid, None)
+
         _STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
         fd, tmp_name = tempfile.mkstemp(prefix=".labels.", dir=_STATE_FILE.parent)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump({"labels": labels}, fh)
+            json.dump({"by_pid": by_pid}, fh)
         os.replace(tmp_name, _STATE_FILE)
     except Exception:
         pass
