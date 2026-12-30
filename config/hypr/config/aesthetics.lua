@@ -22,7 +22,7 @@ hl.config({
         active_opacity = 1,
         inactive_opacity = 1,
         dim_inactive = true,
-        dim_strength = 0.18,
+        dim_strength = 0.24,
         shadow = {
             enabled = false,
             range = 4,
