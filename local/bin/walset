@@ -13,7 +13,7 @@ selected="$(
     done | rofi -dmenu \
         -p "" \
         -show-icons \
-        -scroll-method 2 \
+        -scroll-method 1 \
         -theme "$HOME/.config/rofi/wallpaper-selection.rasi"
 )" || exit 0
 

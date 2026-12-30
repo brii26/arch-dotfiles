@@ -1,5 +1,14 @@
 @import "colors.rasi"
 
+configuration {
+    kb-move-char-back:           "Control+b";
+    kb-move-char-forward:        "Control+f";
+    kb-row-left:                 "Left,Control+Page_Up";
+    kb-row-right:                "Right,Control+Page_Down";
+    kb-row-up:                   "Up,Control+p";
+    kb-row-down:                 "Down,Control+n";
+}
+
 * {
     font:                        "Roboto 12";
     background-color:            transparent;
@@ -63,6 +72,7 @@ textbox {
 
 listview {
     columns:                     4;
+    flow:                        horizontal;
     spacing:                     8px;
     fixed-height:                false;
     fixed-columns:               true;

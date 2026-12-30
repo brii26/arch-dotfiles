@@ -37,7 +37,7 @@ rofi_args=(
     -i
     -p ""
     -show-icons
-    -scroll-method 2
+    -scroll-method 1
     -theme "$CONFIG_HOME/rofi/theme-selection.rasi"
 )
 if [[ -n "$active_idx" ]]; then
