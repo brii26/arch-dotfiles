@@ -39,7 +39,8 @@ hl.bind("SUPER + SHIFT + l", hl.dsp.exec_cmd("~/.config/hypr/scripts/lock.sh"))
 -- hl.bind("SUPER + i", hl.dsp.window.resize({ x = 0, y = 50, relative = true }))
 -- hl.bind("SUPER + k", hl.dsp.window.resize({ x = 0, y = -50, relative = true }))
 
--- Hold SUPER + L to peek active workspaces & windows at top-left; hides on release.
+-- Hold SUPER + L to peek active workspaces & windows at top-left; hides as soon as
+-- either SUPER or L is released (regardless of release order).
 local workspace_hud_visible = false
 local function hide_workspace_hud()
     if not workspace_hud_visible then
@@ -55,9 +56,17 @@ hl.bind("SUPER + l", function()
     workspace_hud_visible = true
     hl.dispatch(hl.dsp.exec_cmd("~/.config/hypr/scripts/workspace-hud-ctl show"))
 end)
-hl.bind("SUPER + l", hide_workspace_hud, { release = true })
-hl.bind("SUPER + Super_L", hide_workspace_hud, { release = true, non_consuming = true })
-hl.bind("SUPER + Super_R", hide_workspace_hud, { release = true, non_consuming = true })
+hl.bind("l", hide_workspace_hud, { release = true, non_consuming = true, ignore_mods = true })
+hl.bind("Super_L", hide_workspace_hud, { release = true, non_consuming = true, ignore_mods = true })
+hl.bind("Super_R", hide_workspace_hud, { release = true, non_consuming = true, ignore_mods = true })
+hl.on("input.keyboard.key", function()
+    if not workspace_hud_visible then
+        return
+    end
+    if not (hl.is_key_down("l") and (hl.is_key_down("Super_L") or hl.is_key_down("Super_R"))) then
+        hide_workspace_hud()
+    end
+end)
 hl.bind("SUPER + SHIFT + c", function()
     hl.dispatch(hl.dsp.window.float())
     hl.dispatch(hl.dsp.window.resize({ x = -200, y = -20, relative = true }))
