@@ -29,26 +29,23 @@ def ensure_patched() -> None:
     setattr(TabManager, _PATCH_ATTR, True)
 
 
-def refresh_tab_manager(tm: TabManager | None) -> None:
-    if tm is None or tm.tab_bar_hidden:
-        return
-    visible_before = is_tab_bar_visible(tm.os_window_id)
-    visible_after = tm.tab_bar_should_be_visible
-    if visible_before != visible_after:
-        tm.layout_tab_bar()
-        tm.resize(only_tabs=True)
-    else:
-        tm.mark_tab_bar_dirty()
-
-
 def apply_tab_label(boss: Any, tab: Any, label: str) -> None:
     ensure_patched()
     if tab is None:
         return
-    clean = label.strip()
-    tab.set_title(clean)
     tm = boss.os_window_map.get(tab.os_window_id)
-    refresh_tab_manager(tm)
+    visible_before = is_tab_bar_visible(tm.os_window_id) if tm is not None else False
+    tab.set_title(label.strip())
+    if tm is None or tm.tab_bar_hidden:
+        return
+    visible_after = tm.tab_bar_should_be_visible
+    if visible_before != visible_after:
+        tm.layout_tab_bar()
+        tm.update_tab_bar_data()
+        tm.resize(only_tabs=True)
+    else:
+        tm.update_tab_bar_data()
+        tm.mark_tab_bar_dirty()
 
 
 def on_load(boss: Any, data: dict[str, Any]) -> None:
@@ -58,7 +55,14 @@ def on_load(boss: Any, data: dict[str, Any]) -> None:
         if on_set_user_var not in window.watchers.on_set_user_var:
             window.watchers.on_set_user_var.append(on_set_user_var)
     for tm in boss.os_window_map.values():
-        refresh_tab_manager(tm)
+        if tm.tab_bar_hidden:
+            continue
+        if is_tab_bar_visible(tm.os_window_id) != tm.tab_bar_should_be_visible:
+            tm.layout_tab_bar()
+            tm.update_tab_bar_data()
+            tm.resize(only_tabs=True)
+        else:
+            tm.mark_tab_bar_dirty()
 
 
 def on_set_user_var(boss: Any, window: Any, data: dict[str, Any]) -> None:
