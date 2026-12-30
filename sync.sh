@@ -20,7 +20,7 @@ sed -i "s|$HOME|\$HOME|g" \
 
 log "Syncing ~/.config"
 rsync -a --delete --exclude='backups/' --exclude='lua_test/' "$HOME/.config/hypr/" "$REPO_DIR/config/hypr/"
-for dir in matugen rofi kitty wal gtk-3.0 qt5ct Kvantum btop mako; do
+for dir in matugen rofi kitty wal gtk-3.0 qt5ct Kvantum btop mako swaync; do
     [[ -d "$HOME/.config/$dir" ]] && rsync -a --delete --exclude='.gitignore' "$HOME/.config/$dir/" "$REPO_DIR/config/$dir/"
 done
 rsync -a --delete --exclude='__pycache__/' "$HOME/.config/waybar/" "$REPO_DIR/config/waybar/"
@@ -50,7 +50,7 @@ for cf in chromium-flags.conf mimeapps.list; do
 done
 
 log "Syncing ~/.local/bin scripts, fonts, and wallpapers"
-for s in walset walset-backend take_screenshot.sh dvim fvim gvim discord; do
+for s in walset walset-backend themeset themeset-backend take_screenshot.sh dvim fvim gvim discord; do
     [[ -f "$HOME/.local/bin/$s" ]] && cp -a "$HOME/.local/bin/$s" "$REPO_DIR/local/bin/$s"
 done
 rsync -a --delete "$HOME/.local/share/fonts/" "$REPO_DIR/local/share/fonts/"

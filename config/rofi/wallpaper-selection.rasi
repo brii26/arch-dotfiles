@@ -1,9 +1,9 @@
-@import "~/.cache/wal/colors-rofi-dark.rasi"
+@import "colors.rasi"
 
 * {
     font:                        "Roboto 12";
     background-color:            transparent;
-    text-color:                  @normal-foreground;
+    text-color:                  @fg0;
     margin:                      0;
     padding:                     0;
     spacing:                     0;
@@ -13,30 +13,30 @@ element-icon, element-text, scrollbar {
     cursor:                      pointer;
 }
 
-#window {
+window {
     location:                    center;
     width:                       80%;
     height:                      85%;
     y-offset:                    -4px;
-    background-color:            @normal-background;
+    background-color:            @bg0;
     border-radius:               16px;
-    border: 1px;
-    border-color: @active-foreground;
+    border:                      1px;
+    border-color:                @border-focus;
 }
 
-#mainbox {
+mainbox {
     padding:                     24px;
     spacing:                     24px;
 }
 
-#inputbar {
+inputbar {
     padding:                     8px;
     spacing:                     4px;
     children:                    [ icon-search, entry ];
     border:                      0 0 2px 0 solid;
-    border-color:                @normal-foreground;
+    border-color:                @border;
     border-radius:               2px;
-    background-color:            @normal-background;
+    background-color:            @bg0;
 }
 
 icon-search, entry, element-icon, element-text {
@@ -52,15 +52,16 @@ icon-search {
 entry {
     font:                        "Roboto 12";
     placeholder:                 "Type here to search";
-    placeholder-color:           @normal-foreground;
+    placeholder-color:           @fg2;
+    text-color:                  @fg0;
 }
 
-#textbox {
+textbox {
     padding:                     4px 8px;
-    background-color:            @alternate-normal-background;
+    background-color:            @bg2;
 }
 
-#listview {
+listview {
     columns:                     4;
     spacing:                     8px;
     fixed-height:                false;
@@ -68,49 +69,50 @@ entry {
     cycle:                       false;
 }
 
-#element {
+element {
     orientation:                 vertical;
     spacing:                     2px;
     padding:                     2px;
     border-radius:               8px;
+    background-color:            transparent;
+    text-color:                  @fg0;
 }
 
-#element.normal.urgent {
-    background-color:            @urgent-background;
-    text-color:                  @urgent-foreground;
+element normal normal,
+element alternate normal {
+    background-color:            transparent;
+    text-color:                  @fg0;
 }
 
-#element.normal.active {
-    background-color:            @active-background;
-    text-color:                  @active-foreground;
+element normal urgent,
+element alternate urgent {
+    background-color:            @urgent;
+    text-color:                  @urgent-fg;
 }
 
-#element.alternate.active {
-    background-color:            @alternate-active-background;
-    text-color:                  @alternate-active-foreground;
+element normal active,
+element alternate active {
+    background-color:            @selected-bg;
+    text-color:                  @selected-fg;
 }
 
-#element.selected.active {
-    background-color:            @selected-active-background;
-    text-color:                  @selected-active-foreground;
+element selected normal,
+element selected active {
+    background-color:            @accent;
+    text-color:                  @accent-fg;
 }
 
-#element.selected {
-    background-color:            @selected-normal-background;
-    text-color:                  @selected-normal-foreground;
+element selected urgent {
+    background-color:            @urgent;
+    text-color:                  @urgent-fg;
 }
 
-#element.selected.urgent {
-    background-color:            @selected-urgent-background;
-    text-color:                  @selected-urgent-foreground;
-}
-
-#element-icon {
+element-icon {
     size:                        240;
     horizontal-align:            0.5;
 }
 
-#element-text {
+element-text {
     text-color:                  inherit;
     horizontal-align:            0.5;
 }

@@ -57,7 +57,7 @@ install_configs() {
     mkdir -p "$HOME/.config" "$HOME/.local/bin" "$HOME/Pictures/Screenshots"
     rsync -a "$REPO_DIR/config/" "$HOME/.config/"
     rsync -a "$REPO_DIR/local/bin/" "$HOME/.local/bin/"
-    chmod +x "$HOME/.local/bin/"* "$HOME/.config/hypr/rotate-monitor.sh" "$HOME/.config/hypr/scripts/"*.sh
+    chmod +x "$HOME/.local/bin/"* "$HOME/.config/hypr/rotate-monitor.sh" "$HOME/.config/hypr/scripts/"*.sh "$HOME/.config/hypr/themes/"*.py
 
     # Adapt paths when restoring on a different username.
     for file in \
@@ -80,8 +80,9 @@ install_assets() {
     if [[ -f "$default_wall" ]]; then
         ln -sfn "$default_wall" "$HOME/Pictures/Wallpaper/.current_wallpaper"
         ln -sfn "$default_wall" "$HOME/Pictures/Wallpaper/.current_static_wallpaper"
-        command -v wal >/dev/null && wal -i "$default_wall" -n -t -e || true
-        command -v matugen >/dev/null && matugen image "$default_wall" || true
+    fi
+    if [[ -x "$HOME/.local/bin/themeset-backend" ]]; then
+        "$HOME/.local/bin/themeset-backend" "Catppuccin Mocha" || true
     fi
 }
 

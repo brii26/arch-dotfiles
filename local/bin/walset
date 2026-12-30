@@ -15,7 +15,7 @@ selected="$(
         -show-icons \
         -scroll-method 2 \
         -theme "$HOME/.config/rofi/wallpaper-selection.rasi"
-)"
+)" || exit 0
 
 [[ -n "$selected" ]] || exit 0
 
@@ -29,10 +29,10 @@ if [[ "$ext" == "mp4" ]]; then
     ln -sfn "$full_path" "$WALL_DIR/.current_wallpaper"
     tmp_frame="/tmp/current_wallpaper_frame.jpg"
     ffmpeg -i "$full_path" -vframes 1 -q:v 2 "$tmp_frame" -y >/dev/null 2>&1
-    wal -i "$tmp_frame" -n -q
     [[ -w "$SDDM_BG" ]] && cp "$tmp_frame" "$SDDM_BG"
     monitor="$(hyprctl monitors -j | jq -r '.[0].name')"
     nohup mpvpaper -o "--loop --no-audio --panscan=1.0 --no-keepaspect" "$monitor" "$full_path" >/dev/null 2>&1 &
+    notify-send 'Wallpaper Applied' "Wallpaper: $selected" || true
 else
     "$HOME/.local/bin/walset-backend" "$selected"
     [[ -w "$SDDM_BG" ]] && cp "$full_path" "$SDDM_BG"

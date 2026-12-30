@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
+STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
+THEME_DIR="$CONFIG_HOME/hypr/themes"
+PALETTES_FILE="$THEME_DIR/palettes.json"
+PREVIEWS_DIR="$THEME_DIR/previews"
+CURRENT_FILE="$STATE_HOME/themeset/current"
+
+if [[ ! -d "$PREVIEWS_DIR" ]] || [[ -z "$(ls -A "$PREVIEWS_DIR" 2>/dev/null)" ]]; then
+    python3 "$THEME_DIR/build-previews.py" >/dev/null
+fi
+
+current_id=""
+[[ -f "$CURRENT_FILE" ]] && current_id="$(<"$CURRENT_FILE")"
+
+theme_ids=()
+theme_names=()
+active_idx=""
+idx=0
+
+while IFS=$'\t' read -r theme_id theme_name; do
+    theme_ids+=("$theme_id")
+    theme_names+=("$theme_name")
+    if [[ ! -f "$PREVIEWS_DIR/$theme_id.png" ]]; then
+        python3 "$THEME_DIR/build-previews.py" >/dev/null
+    fi
+    if [[ -n "$current_id" && "$theme_id" == "$current_id" ]]; then
+        active_idx="$idx"
+    fi
+    idx=$((idx + 1))
+done < <(jq -r '.[] | "\(.id)\t\(.name)"' "$PALETTES_FILE")
+
+rofi_args=(
+    -dmenu
+    -i
+    -p ""
+    -show-icons
+    -scroll-method 2
+    -theme "$CONFIG_HOME/rofi/theme-selection.rasi"
+)
+if [[ -n "$active_idx" ]]; then
+    rofi_args+=(-a "$active_idx" -selected-row "$active_idx")
+fi
+
+selected="$(
+    for i in "${!theme_ids[@]}"; do
+        printf '%s\0icon\x1f%s\n' "${theme_names[$i]}" "$PREVIEWS_DIR/${theme_ids[$i]}.png"
+    done | rofi "${rofi_args[@]}"
+)" || exit 0
+
+[[ -n "$selected" ]] || exit 0
+
+"$HOME/.local/bin/themeset-backend" "$selected"

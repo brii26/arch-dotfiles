@@ -1,4 +1,3 @@
-@import url("/home/brianrt/.cache/wal/colors-waybar.css");
 @import url("colors.css");
 
 * {
@@ -14,11 +13,21 @@ window#waybar {
 }
 
 #workspaces {
-    background-color: black;
+    background-color: @background;
+    border: 1px solid @outline_variant;
+    padding: 0 6px;
 }
 
 #workspaces button {
-    color: white;
+    color: @on_surface_variant;
+}
+
+#workspaces button.active {
+    color: @primary;
+}
+
+#workspaces button.urgent {
+    color: @error;
 }
 
 /* Left modules */
@@ -40,7 +49,8 @@ window#waybar {
 #custom-network,
 #clock,
 #custom-media {
-    color: white;
-    background-color: black;
+    color: @on_surface;
+    background-color: @background;
+    border: 1px solid @outline_variant;
     padding: 0 15px;
 }

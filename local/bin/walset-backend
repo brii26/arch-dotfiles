@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Apply a static wallpaper using Hyprpaper 0.8+, then update the theme.
+# Apply a static wallpaper using Hyprpaper 0.8+ without changing the active color theme.
 set -u
 
 state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/walset"
@@ -41,15 +41,4 @@ hyprctl hyprpaper wallpaper "eDP-1,$image_path,cover" || fail 'Hyprpaper menolak
 ln -sfn "$image_path" "$HOME/Pictures/Wallpaper/.current_static_wallpaper"
 ln -sfn "$image_path" "$HOME/Pictures/Wallpaper/.current_wallpaper"
 
-theme_ok=true
-wal -i "$image_path" -n -t -e || theme_ok=false
-matugen image "$image_path" || theme_ok=false
-if command -v pywal-spicetify >/dev/null; then
-    pywal-spicetify SharkBlue || theme_ok=false
-fi
-
-if "$theme_ok"; then
-    notify 'Theme Applied' "Wallpaper: ${image_path##*/}"
-else
-    notify 'Wallpaper sudah diganti' "Sebagian tema warna gagal; cek $state_dir/walset.log"
-fi
+notify 'Wallpaper Applied' "Wallpaper: ${image_path##*/}"

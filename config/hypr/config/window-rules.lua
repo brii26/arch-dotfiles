@@ -22,7 +22,6 @@ hl.window_rule({
 -- Launch each app when its special workspace is created empty.
 local workspace_apps = {
     ["special:music"] = "spotify",
-    ["special:trades"] = "tradingview",
     ["special:code"] = "zeditor",
 }
 
@@ -75,14 +74,6 @@ hl.window_rule({
         initial_title = "^(Spotify.*)$",
     },
     workspace = "special:music",
-})
-
-hl.window_rule({
-    name = "workspace_special_trades",
-    match = {
-        initial_title = "^(TradingView.*)$",
-    },
-    workspace = "special:trades",
 })
 
 hl.window_rule({
