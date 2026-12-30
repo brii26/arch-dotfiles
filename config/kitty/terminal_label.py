@@ -1,4 +1,4 @@
-"""Kitty watcher: show top-left label bar when labeled/multi-tab, and sync labels to OS title."""
+"""Kitty watcher: show top-left label bar when labeled/multi-tab, and lock OS title to the label."""
 
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ def ensure_patched() -> None:
 
 
 def _persist_labels(boss: Any) -> None:
-    """Persist active explicit labels so the Hyprland workspace HUD can distinguish labeled terminals."""
+    """Persist active explicit labels so the Hyprland workspace HUD highlights labeled terminals."""
     try:
         labels: list[str] = []
         for tm in boss.os_window_map.values():
@@ -52,14 +52,24 @@ def _persist_labels(boss: Any) -> None:
         pass
 
 
+def _sync_tab_window_titles(tab: Any, label: str) -> None:
+    """Lock each window's override_title to the label (or unlock when cleared) so child OSC 0/2 can't clobber it."""
+    if tab is None:
+        return
+    clean = label.strip()
+    for w in tab:
+        w.set_title(clean if clean else "")
+
+
 def _sync_os_title(tm: TabManager | None) -> None:
     if tm is None:
         return
     active_tab = tm.active_tab
     label = (active_tab.name or "").strip() if active_tab is not None else ""
+    if active_tab is not None:
+        _sync_tab_window_titles(active_tab, label)
     set_os_window_title(tm.os_window_id, label)
-    if not label:
-        sync_os_window_title(tm.os_window_id)
+    sync_os_window_title(tm.os_window_id)
 
 
 def apply_tab_label(boss: Any, tab: Any, label: str) -> None:
@@ -68,8 +78,12 @@ def apply_tab_label(boss: Any, tab: Any, label: str) -> None:
         return
     tm = boss.os_window_map.get(tab.os_window_id)
     visible_before = is_tab_bar_visible(tm.os_window_id) if tm is not None else False
-    tab.set_title(label.strip())
-    _sync_os_title(tm)
+    clean = label.strip()
+    tab.set_title(clean)
+    _sync_tab_window_titles(tab, clean)
+    if tm is not None and tm.active_tab is tab:
+        set_os_window_title(tm.os_window_id, clean)
+        sync_os_window_title(tm.os_window_id)
     _persist_labels(boss)
     if tm is None or tm.tab_bar_hidden:
         return
@@ -86,13 +100,19 @@ def apply_tab_label(boss: Any, tab: Any, label: str) -> None:
 def on_load(boss: Any, data: dict[str, Any]) -> None:
     ensure_patched()
     for window in boss.window_id_map.values():
-        if on_set_user_var not in window.watchers.on_set_user_var:
-            window.watchers.on_set_user_var.append(on_set_user_var)
-        if on_focus_change not in window.watchers.on_focus_change:
-            window.watchers.on_focus_change.append(on_focus_change)
-        if on_close not in window.watchers.on_close:
-            window.watchers.on_close.append(on_close)
+        for hook_name, fn in (
+            ("on_set_user_var", on_set_user_var),
+            ("on_focus_change", on_focus_change),
+            ("on_close", on_close),
+        ):
+            lst = getattr(window.watchers, hook_name)
+            if fn not in lst:
+                lst.append(fn)
     for tm in boss.os_window_map.values():
+        for tab in tm.tabs:
+            existing = (tab.name or "").strip()
+            if existing:
+                _sync_tab_window_titles(tab, existing)
         _sync_os_title(tm)
         if tm.tab_bar_hidden:
             continue

@@ -51,6 +51,30 @@ def _persist_labels(boss: Any) -> None:
         pass
 
 
+def _sync_tab_window_titles(tab: Any, label: str) -> None:
+    if tab is None:
+        return
+    clean = label.strip()
+    for w in tab:
+        w.set_title(clean if clean else "")
+
+
+def _sync_all_existing_labels(boss: Any) -> None:
+    """Backfill OS window titles for any tabs that were already labeled before this update."""
+    for tm in boss.os_window_map.values():
+        for tab in tm.tabs:
+            existing = (tab.name or "").strip()
+            if existing:
+                _sync_tab_window_titles(tab, existing)
+        active = tm.active_tab
+        if active is not None:
+            existing = (active.name or "").strip()
+            if existing:
+                set_os_window_title(tm.os_window_id, existing)
+                sync_os_window_title(tm.os_window_id)
+    _persist_labels(boss)
+
+
 def _refresh_watcher_cache(boss: Any) -> None:
     """Ensure live windows use the latest terminal_label.py handlers."""
     try:
@@ -81,10 +105,10 @@ def _apply_tab_label(boss: Any, tab: Any, label: str) -> None:
     visible_before = is_tab_bar_visible(tm.os_window_id) if tm is not None else False
     clean = label.strip()
     tab.set_title(clean)
+    _sync_tab_window_titles(tab, clean)
     if tm is not None and tm.active_tab is tab:
         set_os_window_title(tm.os_window_id, clean)
-        if not clean:
-            sync_os_window_title(tm.os_window_id)
+        sync_os_window_title(tm.os_window_id)
     _persist_labels(boss)
     if tm is None or tm.tab_bar_hidden:
         return
@@ -106,6 +130,7 @@ def main(args: list[str]) -> None:
 def handle_result(args: list[str], answer: str, target_window_id: int, boss: Any) -> None:
     _ensure_patched()
     _refresh_watcher_cache(boss)
+    _sync_all_existing_labels(boss)
     window = boss.window_id_map.get(target_window_id)
     if window is None:
         return
