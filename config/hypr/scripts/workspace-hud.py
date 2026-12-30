@@ -21,10 +21,12 @@ from typing import Any
 import gi
 
 gi.require_version("Gdk", "3.0")
+gi.require_version("GdkPixbuf", "2.0")
+gi.require_version("Gio", "2.0")
 gi.require_version("Gtk", "3.0")
 gi.require_version("GtkLayerShell", "0.1")
 
-from gi.repository import Gdk, GLib, Gtk, GtkLayerShell, Pango
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, GtkLayerShell, Pango
 
 
 HOME = Path.home()
@@ -103,6 +105,66 @@ APP_NAME_MAP: dict[str, str] = {
     "jetbrains-studio": "Android Studio",
     "jetbrains-idea": "IntelliJ IDEA",
 }
+
+# Preferred Colloid / system SVG icon names per normalized window class (order = fallback chain).
+APP_ICON_MAP: dict[str, list[str]] = {
+    "chromium": ["chromium", "chromium-browser"],
+    "chromium-browser": ["chromium", "chromium-browser"],
+    "google-chrome": ["google-chrome"],
+    "firefox": ["firefox"],
+    "firefox-developer-edition": ["firefox-developer-edition", "firefox"],
+    "brave-browser": ["brave-browser", "brave"],
+    "zen": ["zen-browser", "firefox"],
+    "teams-for-linux": ["teams-for-linux", "teams", "microsoft-teams"],
+    "microsoft teams - preview": ["teams-for-linux", "teams"],
+    "dev.zed.zed": ["dev.zed.Zed", "zed"],
+    "code": ["visual-studio-code", "code"],
+    "code-oss": ["visual-studio-code", "code-oss"],
+    "code-url-handler": ["visual-studio-code", "code"],
+    "vscodium": ["vscodium", "visual-studio-code"],
+    "cursor": ["cursor", "visual-studio-code"],
+    "spotify": ["spotify", "spotify-client"],
+    "discord": ["discord", "com.discordapp.Discord"],
+    "vesktop": ["discord", "vesktop"],
+    "webcord": ["discord", "webcord"],
+    "github desktop": ["github-desktop", "io.github.shiftey.Desktop", "github"],
+    "thunar": ["thunar", "org.xfce.thunar"],
+    "org.gnome.nautilus": ["org.gnome.Nautilus", "system-file-manager"],
+    "dolphin": ["system-file-manager", "dolphin"],
+    "obsidian": ["obsidian"],
+    "notion": ["notion", "notion-app"],
+    "notion-app": ["notion", "notion-app"],
+    "clickup": ["clickup", "ClickUp"],
+    "zoom": ["Zoom", "zoom", "zoom-desktop"],
+    "tradingview": ["tradingview", "TradingView"],
+    "pavucontrol": ["org.pulseaudio.pavucontrol", "multimedia-volume-control"],
+    "org.pulseaudio.pavucontrol": ["org.pulseaudio.pavucontrol", "multimedia-volume-control"],
+    "com.obsproject.studio": ["com.obsproject.Studio", "obs"],
+    "obs": ["com.obsproject.Studio", "obs"],
+    "mpv": ["mpv"],
+    "vlc": ["vlc"],
+    "gimp": ["gimp"],
+    "krita": ["krita"],
+    "inkscape": ["inkscape"],
+    "libreoffice-writer": ["libreoffice-writer"],
+    "libreoffice-calc": ["libreoffice-calc"],
+    "libreoffice-impress": ["libreoffice-impress"],
+    "libreoffice-startcenter": ["libreoffice-startcenter"],
+    "org.telegram.desktop": ["telegram", "org.telegram.desktop"],
+    "telegramdesktop": ["telegram", "org.telegram.desktop"],
+    "slack": ["slack"],
+    "postman": ["postman"],
+    "insomnia": ["insomnia"],
+    "dbeaver": ["dbeaver"],
+    "steam": ["steam"],
+    "android-studio": ["android-studio"],
+    "jetbrains-studio": ["android-studio"],
+    "jetbrains-idea": ["intellij-idea", "idea"],
+}
+
+TERMINAL_ICON_CANDIDATES = ["kitty", "utilities-terminal", "terminal"]
+FALLBACK_APP_ICONS = ["application-x-executable", "applications-other"]
+ICON_SIZE = 16
 
 DEFAULT_TOKENS: dict[str, str] = {
     "primary": "#7aa2f7",
@@ -323,33 +385,11 @@ window,
 }}
 
 .app-row {{
-    padding: 1px 0px;
+    padding: 2px 0px;
 }}
 
-.app-bullet {{
-    font-size: 10px;
-    color: #facc15;
-    margin-right: 6px;
-}}
-
-.app-bullet.bullet-app {{
-    color: #facc15;
-}}
-
-.app-bullet.bullet-focused {{
-    color: {tokens['primary']};
-}}
-
-.app-bullet.bullet-app-focused {{
-    color: #fde047;
-}}
-
-.app-bullet.bullet-labeled {{
-    color: {tokens['primary']};
-}}
-
-.app-bullet.bullet-term {{
-    color: {tokens['secondary']};
+.app-icon {{
+    margin-right: 8px;
 }}
 
 .app-name {{
@@ -387,8 +427,116 @@ window,
 """
 
 
+class IconResolver:
+    """Resolve and cache HiDPI SVG app logos from Colloid / system icon themes & desktop entries."""
+
+    def __init__(self) -> None:
+        self.themes: list[Gtk.IconTheme] = []
+        for theme_name in ("Colloid-Dark", "Colloid"):
+            t = Gtk.IconTheme.new()
+            t.set_custom_theme(theme_name)
+            self.themes.append(t)
+        default_t = Gtk.IconTheme.get_default()
+        if default_t is not None:
+            self.themes.append(default_t)
+
+        self.desktop_icons: dict[str, str] = {}
+        try:
+            for info in Gio.AppInfo.get_all():
+                icon = info.get_icon()
+                icon_str = icon.to_string() if icon else ""
+                if not icon_str:
+                    continue
+                for raw_key in (info.get_id() or "", info.get_name() or ""):
+                    k = raw_key.removesuffix(".desktop").strip().lower()
+                    if k and k not in self.desktop_icons:
+                        self.desktop_icons[k] = icon_str
+        except Exception:
+            pass
+
+        self._surface_cache: dict[tuple[str, int], Any] = {}
+
+    def _load_surface(self, icon_name: str, scale: int) -> Any:
+        key = (icon_name, scale)
+        if key in self._surface_cache:
+            return self._surface_cache[key]
+
+        pixbuf = None
+        if os.path.isabs(icon_name) and os.path.isfile(icon_name):
+            try:
+                px = ICON_SIZE * scale
+                pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(icon_name, px, px, True)
+            except Exception:
+                pixbuf = None
+        else:
+            flags = Gtk.IconLookupFlags.FORCE_SVG | Gtk.IconLookupFlags.FORCE_SIZE
+            for theme in self.themes:
+                try:
+                    info = theme.lookup_icon_for_scale(icon_name, ICON_SIZE, scale, flags)
+                    if info is not None:
+                        pixbuf = info.load_icon()
+                        break
+                except Exception:
+                    continue
+
+        surface = None
+        if pixbuf is not None:
+            target_px = ICON_SIZE * scale
+            if pixbuf.get_width() != target_px or pixbuf.get_height() != target_px:
+                pixbuf = pixbuf.scale_simple(target_px, target_px, GdkPixbuf.InterpType.BILINEAR)
+            if pixbuf is not None:
+                surface = Gdk.cairo_surface_create_from_pixbuf(pixbuf, scale, None)
+
+        self._surface_cache[key] = surface
+        return surface
+
+    def icon_for_client(self, client: dict[str, Any], is_terminal: bool, scale: int) -> Gtk.Image:
+        candidates: list[str] = []
+        if is_terminal:
+            candidates.extend(TERMINAL_ICON_CANDIDATES)
+        else:
+            cls = (client.get("class") or "").strip()
+            init_cls = (client.get("initialClass") or "").strip()
+            for raw in (cls, init_cls):
+                low = raw.lower()
+                if not low:
+                    continue
+                if low in APP_ICON_MAP:
+                    candidates.extend(APP_ICON_MAP[low])
+                if low.startswith("libreoffice-"):
+                    candidates.append(low)
+                if low in self.desktop_icons:
+                    candidates.append(self.desktop_icons[low])
+                slug = re.sub(r"\s+", "-", low)
+                if slug in self.desktop_icons:
+                    candidates.append(self.desktop_icons[slug])
+                candidates.extend([raw, low, slug])
+                if "." in raw:
+                    tail = raw.rsplit(".", 1)[-1]
+                    candidates.extend([tail, tail.lower()])
+        candidates.extend(FALLBACK_APP_ICONS)
+
+        seen: set[str] = set()
+        for name in candidates:
+            if not name or name in seen:
+                continue
+            seen.add(name)
+            surf = self._load_surface(name, scale)
+            if surf is not None:
+                img = Gtk.Image.new_from_surface(surf)
+                img.set_valign(Gtk.Align.CENTER)
+                img.get_style_context().add_class("app-icon")
+                return img
+
+        img = Gtk.Image.new_from_icon_name("application-x-executable", Gtk.IconSize.MENU)
+        img.set_valign(Gtk.Align.CENTER)
+        img.get_style_context().add_class("app-icon")
+        return img
+
+
 class WorkspaceHUD:
     def __init__(self) -> None:
+        self.icons = IconResolver()
         self.win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
         self.win.set_decorated(False)
         self.win.set_resizable(False)
@@ -602,7 +750,8 @@ class WorkspaceHUD:
                 self._normal_ws_widgets.append((sec, badge_lbl, status_lbl, is_curr))
             sec.pack_start(ws_hdr, False, False, 0)
 
-            # Sort entries cleanly: focused first or natural visual top-left order (at[1], at[0]).
+            # Sort entries cleanly: natural visual top-left order (at[1], at[0]).
+            scale = max(1, int(self.win.get_scale_factor() or 2))
             items_sorted = sorted(items, key=lambda c: (c.get("at", [0, 0])[1], c.get("at", [0, 0])[0]))
             for client in items_sorted:
                 is_focused = bool(focused_addr and client.get("address") == focused_addr)
@@ -612,14 +761,13 @@ class WorkspaceHUD:
                 if is_terminal_client(client):
                     raw_t = (client.get("title") or "").strip()
                     display = truncate_text(raw_t, 22)
-                    bullet_char = "▸" if is_focused else "●"
-                    bullet_cls = ["app-bullet", "bullet-focused" if is_focused else "bullet-labeled"]
                     name_cls = ["app-name", "name-focused" if is_focused else "name-labeled"]
                     tag_color = self._tokens["primary"]
 
-                    row.pack_start(self._make_label(bullet_char, bullet_cls), False, False, 0)
+                    row.pack_start(self.icons.icon_for_client(client, True, scale), False, False, 0)
                     lbl = Gtk.Label()
                     lbl.set_xalign(0.0)
+                    lbl.set_valign(Gtk.Align.CENTER)
                     lbl.set_markup(
                         f'{GLib.markup_escape_text(display)} '
                         f'<span size="small" weight="semibold" foreground="{tag_color}">(terminal)</span>'
@@ -630,11 +778,11 @@ class WorkspaceHUD:
                     row.pack_start(lbl, False, False, 0)
                 else:
                     display = truncate_text(format_app_name(client), 28)
-                    bullet_char = "▸" if is_focused else "●"
-                    bullet_cls = ["app-bullet", "bullet-app-focused" if is_focused else "bullet-app"]
                     name_cls = ["app-name", "name-focused"] if is_focused else ["app-name"]
-                    row.pack_start(self._make_label(bullet_char, bullet_cls), False, False, 0)
-                    row.pack_start(self._make_label(display, name_cls), False, False, 0)
+                    row.pack_start(self.icons.icon_for_client(client, False, scale), False, False, 0)
+                    lbl = self._make_label(display, name_cls)
+                    lbl.set_valign(Gtk.Align.CENTER)
+                    row.pack_start(lbl, False, False, 0)
 
                 sec.pack_start(row, False, False, 0)
 
@@ -651,7 +799,7 @@ class WorkspaceHUD:
                 sec_ctx.add_class("ws-active")
                 badge_ctx.add_class("ws-badge-active")
                 status_ctx.remove_class("ws-now-muted")
-                status_lbl.set_text("ACTIVE" if (is_curr and not self._navigated) else "→ GO")
+                status_lbl.set_text("ACTIVE" if is_curr else "")
             else:
                 sec_ctx.remove_class("ws-active")
                 badge_ctx.remove_class("ws-badge-active")
