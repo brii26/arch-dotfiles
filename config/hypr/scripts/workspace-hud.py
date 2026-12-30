@@ -326,12 +326,20 @@ window,
 
 .app-bullet {{
     font-size: 10px;
-    color: #5a6070;
+    color: #facc15;
     margin-right: 6px;
+}}
+
+.app-bullet.bullet-app {{
+    color: #facc15;
 }}
 
 .app-bullet.bullet-focused {{
     color: {tokens['primary']};
+}}
+
+.app-bullet.bullet-app-focused {{
+    color: #fde047;
 }}
 
 .app-bullet.bullet-labeled {{
@@ -603,8 +611,8 @@ class WorkspaceHUD:
                     row.pack_start(lbl, False, False, 0)
                 else:
                     display = truncate_text(format_app_name(client), 28)
-                    bullet_char = "▸" if is_focused else "•"
-                    bullet_cls = ["app-bullet", "bullet-focused"] if is_focused else ["app-bullet"]
+                    bullet_char = "▸" if is_focused else "●"
+                    bullet_cls = ["app-bullet", "bullet-app-focused" if is_focused else "bullet-app"]
                     name_cls = ["app-name", "name-focused"] if is_focused else ["app-name"]
                     row.pack_start(self._make_label(bullet_char, bullet_cls), False, False, 0)
                     row.pack_start(self._make_label(display, name_cls), False, False, 0)
