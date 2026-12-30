@@ -2,7 +2,7 @@
 inode/directory=org.kde.dolphin.desktop
 inode/symlink=signon-ui.desktop
 application/vnd.microsoft.portable-executable=amdgpu_top.desktop
-application/x-zerosize=code.desktop
+application/x-zerosize=dev.zed.Zed.desktop
 x-scheme-handler/clickup=ClickUp.desktop
 x-scheme-handler/claude-cli=claude-code-url-handler.desktop
 text/html=chromium.desktop
@@ -18,5 +18,5 @@ application/pdf=firefox.desktop;krita_pdf.desktop;libreoffice-draw.desktop;
 inode/symlink=signon-ui.desktop;
 application/vnd.microsoft.portable-executable=amdgpu_top.desktop;
 image/png=krita_png.desktop;firefox.desktop;
-application/x-zerosize=code.desktop;
+application/x-zerosize=dev.zed.Zed.desktop;
 image/jpeg=firefox.desktop;

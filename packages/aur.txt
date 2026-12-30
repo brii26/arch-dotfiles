@@ -37,7 +37,6 @@ swaylock-effects-git
 teams-for-linux
 tradingview
 ttf-ms-fonts
-visual-studio-code-bin
 waypaper
 wlogout
 yay
