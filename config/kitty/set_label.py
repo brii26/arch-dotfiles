@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
+import json
 import os
 import runpy
+import tempfile
+from pathlib import Path
 from typing import Any
 
 from kittens.tui.handler import result_handler
 from kitty.constants import config_dir
-from kitty.fast_data_types import is_tab_bar_visible
+from kitty.fast_data_types import is_tab_bar_visible, set_os_window_title, sync_os_window_title
 from kitty.tabs import TabManager
 
 _PATCH_ATTR = "_brian_label_tab_bar_patched"
+_STATE_FILE = Path(os.environ.get("XDG_STATE_HOME") or (Path.home() / ".local/state")) / "kitty-labels/labels.json"
 
 
 def _ensure_patched() -> None:
@@ -30,8 +34,25 @@ def _ensure_patched() -> None:
     setattr(TabManager, _PATCH_ATTR, True)
 
 
+def _persist_labels(boss: Any) -> None:
+    try:
+        labels: list[str] = []
+        for tm in boss.os_window_map.values():
+            for tab in tm.tabs:
+                name = (tab.name or "").strip()
+                if name and name not in labels:
+                    labels.append(name)
+        _STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(prefix=".labels.", dir=_STATE_FILE.parent)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump({"labels": labels}, fh)
+        os.replace(tmp_name, _STATE_FILE)
+    except Exception:
+        pass
+
+
 def _refresh_watcher_cache(boss: Any) -> None:
-    """Ensure live windows use the latest terminal_label.py on_set_user_var handler."""
+    """Ensure live windows use the latest terminal_label.py handlers."""
     try:
         from kitty.launch import watcher_modules
         from kitty.window import global_watchers
@@ -40,14 +61,14 @@ def _refresh_watcher_cache(boss: Any) -> None:
         fresh = runpy.run_path(path, run_name="__kitty_watcher__")
         watcher_modules[path] = fresh
         global_watchers.options_spec = None
-        handler = fresh.get("on_set_user_var")
-        if callable(handler):
+        for hook in ("on_set_user_var", "on_focus_change", "on_close"):
+            handler = fresh.get(hook)
+            if not callable(handler):
+                continue
             for w in boss.window_id_map.values():
-                w.watchers.on_set_user_var = [
-                    fn for fn in w.watchers.on_set_user_var
-                    if getattr(fn, "__name__", "") != "on_set_user_var"
-                ]
-                w.watchers.on_set_user_var.append(handler)
+                lst = getattr(w.watchers, hook)
+                lst[:] = [fn for fn in lst if getattr(fn, "__name__", "") != hook]
+                lst.append(handler)
     except Exception:
         pass
 
@@ -58,7 +79,13 @@ def _apply_tab_label(boss: Any, tab: Any, label: str) -> None:
         return
     tm = boss.os_window_map.get(tab.os_window_id)
     visible_before = is_tab_bar_visible(tm.os_window_id) if tm is not None else False
-    tab.set_title(label.strip())
+    clean = label.strip()
+    tab.set_title(clean)
+    if tm is not None and tm.active_tab is tab:
+        set_os_window_title(tm.os_window_id, clean)
+        if not clean:
+            sync_os_window_title(tm.os_window_id)
+    _persist_labels(boss)
     if tm is None or tm.tab_bar_hidden:
         return
     visible_after = tm.tab_bar_should_be_visible

@@ -1,13 +1,18 @@
-"""Kitty watcher: show the top-left tab bar only when a window has a label or multiple tabs."""
+"""Kitty watcher: show top-left label bar when labeled/multi-tab, and sync labels to OS title."""
 
 from __future__ import annotations
 
+import json
+import os
+import tempfile
+from pathlib import Path
 from typing import Any
 
-from kitty.fast_data_types import is_tab_bar_visible
+from kitty.fast_data_types import is_tab_bar_visible, set_os_window_title, sync_os_window_title
 from kitty.tabs import TabManager
 
 _PATCH_ATTR = "_brian_label_tab_bar_patched"
+_STATE_FILE = Path(os.environ.get("XDG_STATE_HOME") or (Path.home() / ".local/state")) / "kitty-labels/labels.json"
 
 
 def ensure_patched() -> None:
@@ -29,6 +34,34 @@ def ensure_patched() -> None:
     setattr(TabManager, _PATCH_ATTR, True)
 
 
+def _persist_labels(boss: Any) -> None:
+    """Persist active explicit labels so the Hyprland workspace HUD can distinguish labeled terminals."""
+    try:
+        labels: list[str] = []
+        for tm in boss.os_window_map.values():
+            for tab in tm.tabs:
+                name = (tab.name or "").strip()
+                if name and name not in labels:
+                    labels.append(name)
+        _STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(prefix=".labels.", dir=_STATE_FILE.parent)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump({"labels": labels}, fh)
+        os.replace(tmp_name, _STATE_FILE)
+    except Exception:
+        pass
+
+
+def _sync_os_title(tm: TabManager | None) -> None:
+    if tm is None:
+        return
+    active_tab = tm.active_tab
+    label = (active_tab.name or "").strip() if active_tab is not None else ""
+    set_os_window_title(tm.os_window_id, label)
+    if not label:
+        sync_os_window_title(tm.os_window_id)
+
+
 def apply_tab_label(boss: Any, tab: Any, label: str) -> None:
     ensure_patched()
     if tab is None:
@@ -36,6 +69,8 @@ def apply_tab_label(boss: Any, tab: Any, label: str) -> None:
     tm = boss.os_window_map.get(tab.os_window_id)
     visible_before = is_tab_bar_visible(tm.os_window_id) if tm is not None else False
     tab.set_title(label.strip())
+    _sync_os_title(tm)
+    _persist_labels(boss)
     if tm is None or tm.tab_bar_hidden:
         return
     visible_after = tm.tab_bar_should_be_visible
@@ -50,11 +85,15 @@ def apply_tab_label(boss: Any, tab: Any, label: str) -> None:
 
 def on_load(boss: Any, data: dict[str, Any]) -> None:
     ensure_patched()
-    # Attach user-var watcher to already-open windows (e.g. after live SIGUSR1 config reload).
     for window in boss.window_id_map.values():
         if on_set_user_var not in window.watchers.on_set_user_var:
             window.watchers.on_set_user_var.append(on_set_user_var)
+        if on_focus_change not in window.watchers.on_focus_change:
+            window.watchers.on_focus_change.append(on_focus_change)
+        if on_close not in window.watchers.on_close:
+            window.watchers.on_close.append(on_close)
     for tm in boss.os_window_map.values():
+        _sync_os_title(tm)
         if tm.tab_bar_hidden:
             continue
         if is_tab_bar_visible(tm.os_window_id) != tm.tab_bar_should_be_visible:
@@ -63,6 +102,7 @@ def on_load(boss: Any, data: dict[str, Any]) -> None:
             tm.resize(only_tabs=True)
         else:
             tm.mark_tab_bar_dirty()
+    _persist_labels(boss)
 
 
 def on_set_user_var(boss: Any, window: Any, data: dict[str, Any]) -> None:
@@ -71,3 +111,14 @@ def on_set_user_var(boss: Any, window: Any, data: dict[str, Any]) -> None:
     tab = window.tabref()
     value = data.get("value") or ""
     apply_tab_label(boss, tab, str(value))
+
+
+def on_focus_change(boss: Any, window: Any, data: dict[str, Any]) -> None:
+    if not data.get("focused"):
+        return
+    tm = boss.os_window_map.get(window.os_window_id)
+    _sync_os_title(tm)
+
+
+def on_close(boss: Any, window: Any, data: dict[str, Any]) -> None:
+    _persist_labels(boss)

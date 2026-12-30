@@ -10,6 +10,7 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("hyprlock")
     hl.exec_cmd("swaync")
     hl.exec_cmd("waybar")
+    hl.exec_cmd("~/.config/hypr/scripts/workspace-hud.py")
     hl.exec_cmd("fcitx5")
     -- Hidden kitty server so SUPER+Q reuses a running process instead of cold-starting one.
     hl.exec_cmd("kitty --single-instance --start-as=hidden sleep infinity")

@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Ultra-fast show/hide trigger for the persistent Hyprland Workspace HUD.
+set -u
+
+RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp}"
+PID_FILE="$RUNTIME_DIR/hypr-workspace-hud.pid"
+FIFO_FILE="$RUNTIME_DIR/hypr-workspace-hud.fifo"
+DAEMON="$HOME/.config/hypr/scripts/workspace-hud.py"
+ACTION="${1:-show}"
+
+pid=""
+if [[ -r "$PID_FILE" ]]; then
+    read -r pid < "$PID_FILE" || true
+fi
+
+if [[ -n "$pid" && "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null && [[ -p "$FIFO_FILE" ]]; then
+    case "$ACTION" in
+        show) printf 's' > "$FIFO_FILE" ;;
+        hide) printf 'h' > "$FIFO_FILE" ;;
+        quit) printf 'q' > "$FIFO_FILE" ;;
+    esac
+    exit 0
+fi
+
+# Self-heal if daemon isn't running yet when user holds Super+L.
+if [[ "$ACTION" == "show" && -x "$DAEMON" ]]; then
+    nohup python3 "$DAEMON" --show </dev/null >/dev/null 2>&1 &
+fi

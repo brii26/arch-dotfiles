@@ -34,10 +34,30 @@ hl.bind("SUPER + B", hl.dsp.exec_cmd("pkill waybar || waybar"))
 hl.bind("SUPER + W", hl.dsp.exec_cmd("bash -ic walset"))
 hl.bind("SUPER + T", hl.dsp.exec_cmd("bash -ic themeset"))
 hl.bind("SUPER + SHIFT + l", hl.dsp.exec_cmd("~/.config/hypr/scripts/lock.sh"))
-hl.bind("SUPER + j", hl.dsp.window.resize({ x = -50, y = 0, relative = true }))
-hl.bind("SUPER + l", hl.dsp.window.resize({ x = 50, y = 0, relative = true }))
-hl.bind("SUPER + i", hl.dsp.window.resize({ x = 0, y = 50, relative = true }))
-hl.bind("SUPER + k", hl.dsp.window.resize({ x = 0, y = -50, relative = true }))
+-- hl.bind("SUPER + j", hl.dsp.window.resize({ x = -50, y = 0, relative = true }))
+-- hl.bind("SUPER + l", hl.dsp.window.resize({ x = 50, y = 0, relative = true }))
+-- hl.bind("SUPER + i", hl.dsp.window.resize({ x = 0, y = 50, relative = true }))
+-- hl.bind("SUPER + k", hl.dsp.window.resize({ x = 0, y = -50, relative = true }))
+
+-- Hold SUPER + L to peek active workspaces & windows at top-left; hides on release.
+local workspace_hud_visible = false
+local function hide_workspace_hud()
+    if not workspace_hud_visible then
+        return
+    end
+    workspace_hud_visible = false
+    hl.dispatch(hl.dsp.exec_cmd("~/.config/hypr/scripts/workspace-hud-ctl hide"))
+end
+hl.bind("SUPER + l", function()
+    if workspace_hud_visible then
+        return
+    end
+    workspace_hud_visible = true
+    hl.dispatch(hl.dsp.exec_cmd("~/.config/hypr/scripts/workspace-hud-ctl show"))
+end)
+hl.bind("SUPER + l", hide_workspace_hud, { release = true })
+hl.bind("SUPER + Super_L", hide_workspace_hud, { release = true, non_consuming = true })
+hl.bind("SUPER + Super_R", hide_workspace_hud, { release = true, non_consuming = true })
 hl.bind("SUPER + SHIFT + c", function()
     hl.dispatch(hl.dsp.window.float())
     hl.dispatch(hl.dsp.window.resize({ x = -200, y = -20, relative = true }))

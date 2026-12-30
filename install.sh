@@ -57,7 +57,7 @@ install_configs() {
     mkdir -p "$HOME/.config" "$HOME/.local/bin" "$HOME/Pictures/Screenshots"
     rsync -a "$REPO_DIR/config/" "$HOME/.config/"
     rsync -a "$REPO_DIR/local/bin/" "$HOME/.local/bin/"
-    chmod +x "$HOME/.local/bin/"* "$HOME/.config/hypr/rotate-monitor.sh" "$HOME/.config/hypr/scripts/"*.sh "$HOME/.config/hypr/themes/"*.py
+    chmod +x "$HOME/.local/bin/"* "$HOME/.config/hypr/rotate-monitor.sh" "$HOME/.config/hypr/scripts/"* "$HOME/.config/hypr/themes/"*.py
 
     # Adapt paths when restoring on a different username.
     for file in \

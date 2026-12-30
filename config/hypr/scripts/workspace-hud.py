@@ -1,0 +1,682 @@
+#!/usr/bin/env python3
+"""Persistent hold-to-peek Hyprland Workspace HUD (GtkLayerShell, top-left, pitch-black opaque).
+
+Controlled via POSIX signals for <3ms response:
+  - SIGUSR1: refresh active workspaces/windows and show HUD
+  - SIGUSR2: hide HUD immediately
+"""
+
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+import re
+import signal
+import socket
+import sys
+from pathlib import Path
+from typing import Any
+
+import gi
+
+gi.require_version("Gdk", "3.0")
+gi.require_version("Gtk", "3.0")
+gi.require_version("GtkLayerShell", "0.1")
+
+from gi.repository import Gdk, GLib, Gtk, GtkLayerShell, Pango
+
+
+HOME = Path.home()
+CONFIG_HOME = Path(os.environ.get("XDG_CONFIG_HOME") or (HOME / ".config"))
+STATE_HOME = Path(os.environ.get("XDG_STATE_HOME") or (HOME / ".local/state"))
+RUNTIME_DIR = Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp")
+
+PID_FILE = RUNTIME_DIR / "hypr-workspace-hud.pid"
+LOCK_FILE = RUNTIME_DIR / "hypr-workspace-hud.lock"
+FIFO_FILE = RUNTIME_DIR / "hypr-workspace-hud.fifo"
+THEME_CSS_PATH = CONFIG_HOME / "waybar/colors.css"
+KITTY_LABELS_FILE = STATE_HOME / "kitty-labels/labels.json"
+
+TERMINAL_CLASSES = {
+    "kitty",
+    "alacritty",
+    "foot",
+    "footclient",
+    "org.wezfurlong.wezterm",
+    "wezterm",
+    "com.mitchellh.ghostty",
+    "ghostty",
+}
+
+# Friendly display names for known desktop apps (matched case-insensitively on class / initialClass).
+APP_NAME_MAP: dict[str, str] = {
+    "chromium": "Chromium",
+    "chromium-browser": "Chromium",
+    "google-chrome": "Chrome",
+    "firefox": "Firefox",
+    "firefox-developer-edition": "Firefox Dev",
+    "brave-browser": "Brave",
+    "zen": "Zen Browser",
+    "teams-for-linux": "Microsoft Teams",
+    "microsoft teams - preview": "Microsoft Teams",
+    "dev.zed.zed": "Zed",
+    "code": "VS Code",
+    "code-oss": "VS Code",
+    "code-url-handler": "VS Code",
+    "vscodium": "VSCodium",
+    "cursor": "Cursor",
+    "spotify": "Spotify",
+    "discord": "Discord",
+    "vesktop": "Discord",
+    "webcord": "Discord",
+    "github desktop": "GitHub Desktop",
+    "thunar": "Thunar",
+    "org.gnome.nautilus": "Files",
+    "dolphin": "Dolphin",
+    "obsidian": "Obsidian",
+    "notion": "Notion",
+    "notion-app": "Notion",
+    "clickup": "ClickUp",
+    "zoom": "Zoom",
+    "tradingview": "TradingView",
+    "pavucontrol": "Volume Control",
+    "org.pulseaudio.pavucontrol": "Volume Control",
+    "com.obsproject.studio": "OBS Studio",
+    "obs": "OBS Studio",
+    "mpv": "MPV",
+    "vlc": "VLC",
+    "gimp": "GIMP",
+    "krita": "Krita",
+    "inkscape": "Inkscape",
+    "libreoffice-writer": "LibreOffice Writer",
+    "libreoffice-calc": "LibreOffice Calc",
+    "libreoffice-impress": "LibreOffice Impress",
+    "libreoffice-startcenter": "LibreOffice",
+    "org.telegram.desktop": "Telegram",
+    "telegramdesktop": "Telegram",
+    "slack": "Slack",
+    "postman": "Postman",
+    "insomnia": "Insomnia",
+    "dbeaver": "DBeaver",
+    "android-studio": "Android Studio",
+    "jetbrains-studio": "Android Studio",
+    "jetbrains-idea": "IntelliJ IDEA",
+}
+
+DEFAULT_TOKENS: dict[str, str] = {
+    "primary": "#7aa2f7",
+    "on_primary": "#0b0c10",
+    "secondary": "#bb9af7",
+    "tertiary": "#7dcfff",
+    "outline": "#3f4454",
+    "outline_variant": "#232630",
+    "on_surface": "#f4f4f6",
+    "on_surface_variant": "#9ca3af",
+}
+
+
+def hypr_ipc_json(command: str) -> Any:
+    sig = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE")
+    if not sig:
+        return None
+    sock_path = RUNTIME_DIR / "hypr" / sig / ".socket.sock"
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        s.settimeout(0.5)
+        s.connect(str(sock_path))
+        s.sendall(command.encode("utf-8"))
+        chunks: list[bytes] = []
+        while True:
+            data = s.recv(65536)
+            if not data:
+                break
+            chunks.append(data)
+    raw = b"".join(chunks).decode("utf-8", errors="replace")
+    return json.loads(raw)
+
+
+def parse_theme_tokens() -> dict[str, str]:
+    tokens = dict(DEFAULT_TOKENS)
+    if not THEME_CSS_PATH.is_file():
+        return tokens
+    pattern = re.compile(r"@define-color\s+([a-zA-Z0-9_-]+)\s+(#[0-9a-fA-F]{6})\s*;")
+    try:
+        for line in THEME_CSS_PATH.read_text(encoding="utf-8").splitlines():
+            m = pattern.search(line)
+            if m and m.group(1) in tokens:
+                tokens[m.group(1)] = m.group(2)
+    except OSError:
+        pass
+    return tokens
+
+
+def read_explicit_kitty_labels() -> set[str]:
+    if not KITTY_LABELS_FILE.is_file():
+        return set()
+    try:
+        data = json.loads(KITTY_LABELS_FILE.read_text(encoding="utf-8"))
+        return {str(x).strip() for x in data.get("labels", []) if str(x).strip()}
+    except Exception:
+        return set()
+
+
+def is_terminal_client(client: dict[str, Any]) -> bool:
+    cls = (client.get("class") or "").strip().lower()
+    init_cls = (client.get("initialClass") or "").strip().lower()
+    if cls in TERMINAL_CLASSES or init_cls in TERMINAL_CLASSES:
+        return True
+    if cls.startswith("popup-") or init_cls.startswith("popup-"):
+        return True
+    return False
+
+
+def truncate_text(text: str, max_len: int) -> str:
+    if len(text) <= max_len:
+        return text
+    return text[: max_len - 1].rstrip() + "…"
+
+
+def format_terminal_title(raw_title: str) -> str:
+    title = raw_title.strip()
+    if not title or title.lower() in {"kitty", "zsh", "bash"}:
+        return "Shell"
+    # Shorten long filesystem paths to their tail directory while keeping commands/labels intact.
+    if title.startswith(("/", "~/", "..")) and " " not in title:
+        tail = title.rstrip("/").rsplit("/", 1)[-1]
+        return tail or title
+    return title
+
+
+def format_app_name(client: dict[str, Any]) -> str:
+    cls = (client.get("class") or "").strip()
+    init_cls = (client.get("initialClass") or "").strip()
+    for candidate in (cls, init_cls):
+        low = candidate.lower()
+        if low in APP_NAME_MAP:
+            return APP_NAME_MAP[low]
+        if low.startswith("libreoffice-"):
+            return "LibreOffice"
+        if low.startswith("jetbrains-"):
+            return candidate.split("-", 1)[1].title()
+
+    raw = cls or init_cls or (client.get("initialTitle") or "").strip() or (client.get("title") or "").strip()
+    if not raw:
+        return "App"
+    # Clean reverse-DNS IDs like org.gnome.Calculator -> Calculator.
+    if "." in raw and " " not in raw:
+        raw = raw.rsplit(".", 1)[-1]
+    raw = re.sub(r"[-_]+", " ", raw).strip()
+    if raw.islower():
+        raw = raw.title()
+    return raw
+
+
+def build_css(tokens: dict[str, str]) -> str:
+    return f"""
+window,
+.hud-root {{
+    background-color: transparent;
+}}
+
+.hud-card {{
+    background-color: #050507;
+    border: 1px solid {tokens['outline']};
+    border-radius: 14px;
+    padding: 12px 16px;
+    color: {tokens['on_surface']};
+    font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", "Radio Canada Big", sans-serif;
+}}
+
+.hud-header {{
+    padding-bottom: 8px;
+    margin-bottom: 8px;
+    border-bottom: 1px solid #1d1f27;
+}}
+
+.hud-title {{
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 1px;
+    color: {tokens['on_surface_variant']};
+}}
+
+.hud-meta {{
+    font-size: 10px;
+    font-weight: 700;
+    color: {tokens['primary']};
+    background-color: #12131a;
+    border-radius: 999px;
+    padding: 1px 8px;
+}}
+
+.ws-section {{
+    margin-bottom: 8px;
+    padding-left: 8px;
+    border-left: 2px solid #1f222b;
+}}
+
+.ws-section.ws-active {{
+    border-left: 2px solid {tokens['primary']};
+}}
+
+.ws-section.ws-last {{
+    margin-bottom: 0px;
+}}
+
+.ws-header {{
+    margin-bottom: 4px;
+}}
+
+.ws-badge {{
+    background-color: #161820;
+    color: {tokens['on_surface']};
+    font-size: 11px;
+    font-weight: 800;
+    border-radius: 6px;
+    padding: 1px 7px;
+}}
+
+.ws-badge.ws-badge-active {{
+    background-color: {tokens['primary']};
+    color: {tokens['on_primary']};
+}}
+
+.ws-badge.ws-badge-special {{
+    background-color: #1a1624;
+    color: {tokens['tertiary']};
+}}
+
+.ws-badge.ws-badge-special-active {{
+    background-color: {tokens['tertiary']};
+    color: {tokens['on_primary']};
+}}
+
+.ws-now {{
+    font-size: 9px;
+    font-weight: 800;
+    color: {tokens['primary']};
+    letter-spacing: 0.6px;
+}}
+
+.ws-divider {{
+    margin: 6px 0 8px 0;
+    border-top: 1px solid #1d1f27;
+}}
+
+.app-row {{
+    padding: 1px 0px;
+}}
+
+.app-bullet {{
+    font-size: 10px;
+    color: #5a6070;
+    margin-right: 6px;
+}}
+
+.app-bullet.bullet-focused {{
+    color: {tokens['primary']};
+}}
+
+.app-bullet.bullet-labeled {{
+    color: {tokens['primary']};
+}}
+
+.app-bullet.bullet-term {{
+    color: {tokens['secondary']};
+}}
+
+.app-name {{
+    font-size: 12px;
+    font-weight: 500;
+    color: #d6d9e2;
+}}
+
+.app-name.name-focused {{
+    font-weight: 700;
+    color: #ffffff;
+}}
+
+.app-name.name-labeled {{
+    font-weight: 600;
+    color: #f4f6fb;
+}}
+
+.term-tag {{
+    font-size: 10px;
+    font-weight: 600;
+    color: {tokens['on_surface_variant']};
+    margin-left: 4px;
+}}
+
+.term-tag.tag-labeled {{
+    color: {tokens['primary']};
+}}
+
+.empty-label {{
+    font-size: 12px;
+    color: {tokens['on_surface_variant']};
+    padding: 4px 2px;
+}}
+"""
+
+
+class WorkspaceHUD:
+    def __init__(self) -> None:
+        self.win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
+        self.win.set_decorated(False)
+        self.win.set_resizable(False)
+        self.win.set_app_paintable(True)
+        self.win.get_style_context().add_class("hud-root")
+
+        screen = self.win.get_screen()
+        visual = screen.get_rgba_visual()
+        if visual is not None and screen.is_composited():
+            self.win.set_visual(visual)
+
+        GtkLayerShell.init_for_window(self.win)
+        GtkLayerShell.set_namespace(self.win, "workspace-hud")
+        GtkLayerShell.set_layer(self.win, GtkLayerShell.Layer.OVERLAY)
+        GtkLayerShell.set_keyboard_mode(self.win, GtkLayerShell.KeyboardMode.NONE)
+        GtkLayerShell.set_anchor(self.win, GtkLayerShell.Edge.TOP, True)
+        GtkLayerShell.set_anchor(self.win, GtkLayerShell.Edge.LEFT, True)
+        GtkLayerShell.set_margin(self.win, GtkLayerShell.Edge.TOP, 12)
+        GtkLayerShell.set_margin(self.win, GtkLayerShell.Edge.LEFT, 12)
+
+        self.css_provider = Gtk.CssProvider()
+        Gtk.StyleContext.add_provider_for_screen(
+            screen,
+            self.css_provider,
+            Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
+        )
+        self._css_mtime: float = -1.0
+        self._tokens: dict[str, str] = dict(DEFAULT_TOKENS)
+        self._reload_theme_css(force=True)
+
+        self.card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self.card.get_style_context().add_class("hud-card")
+        self.win.add(self.card)
+
+    def _reload_theme_css(self, force: bool = False) -> None:
+        try:
+            mtime = THEME_CSS_PATH.stat().st_mtime
+        except OSError:
+            mtime = 0.0
+        if not force and mtime == self._css_mtime:
+            return
+        self._css_mtime = mtime
+        self._tokens = parse_theme_tokens()
+        self.css_provider.load_from_data(build_css(self._tokens).encode("utf-8"))
+
+    def _bind_focused_monitor(self, monitors: list[dict[str, Any]]) -> dict[str, Any] | None:
+        focused = next((m for m in monitors if m.get("focused")), monitors[0] if monitors else None)
+        if not focused:
+            return None
+        display = Gdk.Display.get_default()
+        if display is None:
+            return focused
+        mx = int(focused.get("x", 0))
+        my = int(focused.get("y", 0))
+        chosen = None
+        for idx in range(display.get_n_monitors()):
+            gmon = display.get_monitor(idx)
+            geom = gmon.get_geometry()
+            if geom.x == mx and geom.y == my:
+                chosen = gmon
+                break
+        if chosen is None and display.get_n_monitors() > 0:
+            chosen = display.get_monitor(0)
+        if chosen is not None:
+            GtkLayerShell.set_monitor(self.win, chosen)
+        return focused
+
+    def _clear_card(self) -> None:
+        for child in list(self.card.get_children()):
+            self.card.remove(child)
+            child.destroy()
+
+    def _make_label(self, text: str, classes: list[str], ellipsize: bool = False, max_chars: int = 32) -> Gtk.Label:
+        lbl = Gtk.Label(label=text)
+        lbl.set_xalign(0.0)
+        if ellipsize:
+            lbl.set_ellipsize(Pango.EllipsizeMode.END)
+            lbl.set_max_width_chars(max_chars)
+        ctx = lbl.get_style_context()
+        for cls in classes:
+            ctx.add_class(cls)
+        return lbl
+
+    def _rebuild_content(self) -> None:
+        self._reload_theme_css()
+        self._clear_card()
+
+        try:
+            clients = hypr_ipc_json("j/clients") or []
+            monitors = hypr_ipc_json("j/monitors") or []
+            active_ws = hypr_ipc_json("j/activeworkspace") or {}
+        except Exception:
+            self.card.pack_start(self._make_label("Hyprland IPC unavailable", ["empty-label"]), False, False, 0)
+            return
+
+        focused_mon = self._bind_focused_monitor(monitors)
+        active_normal_name = str(active_ws.get("name") or "")
+        active_special_name = ""
+        if focused_mon:
+            sp = focused_mon.get("specialWorkspace") or {}
+            active_special_name = str(sp.get("name") or "")
+
+        focused_addr = ""
+        try:
+            active_win = hypr_ipc_json("j/activewindow") or {}
+            focused_addr = str(active_win.get("address") or "")
+        except Exception:
+            pass
+
+        explicit_labels = read_explicit_kitty_labels()
+
+        normal_groups: dict[int, tuple[str, list[dict[str, Any]]]] = {}
+        special_groups: dict[str, list[dict[str, Any]]] = {}
+
+        for client in clients:
+            if not client.get("mapped", True):
+                continue
+            ws = client.get("workspace") or {}
+            ws_name = str(ws.get("name") or "")
+            ws_id = ws.get("id")
+            if not ws_name:
+                continue
+
+            if ws_name.startswith("special:"):
+                # Skip legacy parked special:popup-* workspaces unless explicitly open right now.
+                if ws_name.startswith("special:popup-") and ws_name != active_special_name:
+                    continue
+                special_groups.setdefault(ws_name, []).append(client)
+            else:
+                try:
+                    num_id = int(ws_id) if ws_id is not None else int(ws_name)
+                except (TypeError, ValueError):
+                    num_id = 999
+                normal_groups.setdefault(num_id, (ws_name, []))[1].append(client)
+
+        sorted_normal = sorted(normal_groups.items(), key=lambda kv: kv[0])
+        sorted_special = sorted(special_groups.items(), key=lambda kv: kv[0])
+
+        total_ws = len(sorted_normal) + len(sorted_special)
+        total_apps = sum(len(items) for _, (_, items) in sorted_normal) + sum(len(items) for _, items in sorted_special)
+
+        # Compact top header.
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        header.get_style_context().add_class("hud-header")
+        header.pack_start(self._make_label("◈ WORKSPACES", ["hud-title"]), False, False, 0)
+        spacer = Gtk.Box()
+        header.pack_start(spacer, True, True, 0)
+        meta_text = f"{total_ws} ws · {total_apps} win" if total_apps else "empty"
+        header.pack_end(self._make_label(meta_text, ["hud-meta"]), False, False, 0)
+        self.card.pack_start(header, False, False, 0)
+
+        if total_ws == 0:
+            self.card.pack_start(self._make_label("No active windows", ["empty-label"]), False, False, 0)
+            return
+
+        sections: list[tuple[str, bool, bool, list[dict[str, Any]]]] = []
+        for _, (ws_name, items) in sorted_normal:
+            is_curr = (not active_special_name) and (ws_name == active_normal_name)
+            sections.append((ws_name, False, is_curr, items))
+        for ws_name, items in sorted_special:
+            short = ws_name.removeprefix("special:")
+            is_curr = ws_name == active_special_name
+            sections.append((short, True, is_curr, items))
+
+        added_special_divider = False
+        for idx, (label_text, is_special, is_curr, items) in enumerate(sections):
+            if is_special and sorted_normal and not added_special_divider:
+                div = Gtk.Box()
+                div.get_style_context().add_class("ws-divider")
+                self.card.pack_start(div, False, False, 0)
+                added_special_divider = True
+
+            sec = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            sec_ctx = sec.get_style_context()
+            sec_ctx.add_class("ws-section")
+            if is_curr:
+                sec_ctx.add_class("ws-active")
+            if idx == len(sections) - 1:
+                sec_ctx.add_class("ws-last")
+
+            ws_hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            ws_hdr.get_style_context().add_class("ws-header")
+            badge_text = f"✦ {label_text}" if is_special else f"{label_text}"
+            badge_classes = ["ws-badge"]
+            if is_special:
+                badge_classes.append("ws-badge-special-active" if is_curr else "ws-badge-special")
+            elif is_curr:
+                badge_classes.append("ws-badge-active")
+            ws_hdr.pack_start(self._make_label(badge_text, badge_classes), False, False, 0)
+            if is_curr:
+                ws_hdr.pack_start(self._make_label("ACTIVE", ["ws-now"]), False, False, 0)
+            sec.pack_start(ws_hdr, False, False, 0)
+
+            # Sort entries cleanly: focused first or natural visual top-left order (at[1], at[0]).
+            items_sorted = sorted(items, key=lambda c: (c.get("at", [0, 0])[1], c.get("at", [0, 0])[0]))
+            for client in items_sorted:
+                is_focused = bool(focused_addr and client.get("address") == focused_addr)
+                row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+                row.get_style_context().add_class("app-row")
+
+                if is_terminal_client(client):
+                    raw_t = (client.get("title") or "").strip()
+                    is_labeled = raw_t in explicit_labels
+                    display = truncate_text(format_terminal_title(raw_t), 22)
+                    bullet_char = "▸" if is_focused else ("●" if is_labeled else "◦")
+                    bullet_cls = ["app-bullet"]
+                    if is_focused:
+                        bullet_cls.append("bullet-focused")
+                    elif is_labeled:
+                        bullet_cls.append("bullet-labeled")
+                    else:
+                        bullet_cls.append("bullet-term")
+
+                    name_cls = ["app-name"]
+                    if is_focused:
+                        name_cls.append("name-focused")
+                    elif is_labeled:
+                        name_cls.append("name-labeled")
+
+                    tag_color = self._tokens["primary"] if is_labeled else self._tokens["on_surface_variant"]
+                    row.pack_start(self._make_label(bullet_char, bullet_cls), False, False, 0)
+                    lbl = Gtk.Label()
+                    lbl.set_xalign(0.0)
+                    lbl.set_markup(
+                        f'{GLib.markup_escape_text(display)} '
+                        f'<span size="small" weight="semibold" foreground="{tag_color}">(terminal)</span>'
+                    )
+                    lbl_ctx = lbl.get_style_context()
+                    for cls in name_cls:
+                        lbl_ctx.add_class(cls)
+                    row.pack_start(lbl, False, False, 0)
+                else:
+                    display = truncate_text(format_app_name(client), 28)
+                    bullet_char = "▸" if is_focused else "•"
+                    bullet_cls = ["app-bullet", "bullet-focused"] if is_focused else ["app-bullet"]
+                    name_cls = ["app-name", "name-focused"] if is_focused else ["app-name"]
+                    row.pack_start(self._make_label(bullet_char, bullet_cls), False, False, 0)
+                    row.pack_start(self._make_label(display, name_cls), False, False, 0)
+
+                sec.pack_start(row, False, False, 0)
+
+            self.card.pack_start(sec, False, False, 0)
+
+    def show_hud(self) -> None:
+        self._rebuild_content()
+        self.win.show_all()
+        # Shrink/expand dynamically to fit current active workspaces cleanly.
+        self.win.resize(1, 1)
+
+    def hide_hud(self) -> None:
+        self.win.hide()
+
+
+def acquire_single_instance() -> Any:
+    lock_fh = open(LOCK_FILE, "w", encoding="utf-8")
+    try:
+        fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        # Another instance is already running.
+        sys.exit(0)
+    PID_FILE.write_text(f"{os.getpid()}\n", encoding="utf-8")
+    return lock_fh
+
+
+def main() -> int:
+    lock_fh = acquire_single_instance()
+    hud = WorkspaceHUD()
+
+    # Control FIFO opened O_RDWR|O_NONBLOCK: zero-fork bash `printf s > fifo` wakes Gtk.main() in <1ms.
+    try:
+        FIFO_FILE.unlink(missing_ok=True)
+    except OSError:
+        pass
+    os.mkfifo(FIFO_FILE, 0o600)
+    fifo_fd = os.open(FIFO_FILE, os.O_RDWR | os.O_NONBLOCK | os.O_CLOEXEC)
+
+    def on_fifo_readable(_fd: int, _cond: int) -> bool:
+        try:
+            data = os.read(fifo_fd, 256)
+        except OSError:
+            return True
+        if not data:
+            return True
+        if b"q" in data:
+            Gtk.main_quit()
+            return False
+        for byte in reversed(data):
+            if byte == ord("s"):
+                hud.show_hud()
+                break
+            if byte == ord("h"):
+                hud.hide_hud()
+                break
+        return True
+
+    GLib.io_add_watch(fifo_fd, GLib.IO_IN, on_fifo_readable)
+
+    if "--show" in sys.argv[1:]:
+        GLib.idle_add(lambda: (hud.show_hud(), False)[1])
+
+    try:
+        Gtk.main()
+    finally:
+        try:
+            os.close(fifo_fd)
+        except OSError:
+            pass
+        for path in (FIFO_FILE, PID_FILE):
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass
+        lock_fh.close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
