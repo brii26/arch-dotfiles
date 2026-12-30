@@ -368,17 +368,6 @@ window,
     color: {tokens['on_primary']};
 }}
 
-.ws-now {{
-    font-size: 9px;
-    font-weight: 800;
-    color: {tokens['primary']};
-    letter-spacing: 0.6px;
-}}
-
-.ws-now.ws-now-muted {{
-    color: {tokens['on_surface_variant']};
-}}
-
 .ws-divider {{
     margin: 6px 0 8px 0;
     border-top: 1px solid #1d1f27;
@@ -573,7 +562,7 @@ class WorkspaceHUD:
 
         # Navigation state while HUD is held open (numbered workspaces only; special workspaces skipped).
         self._normal_ws_names: list[str] = []
-        self._normal_ws_widgets: list[tuple[Gtk.Box, Gtk.Label, Gtk.Label, bool]] = []
+        self._normal_ws_widgets: list[tuple[Gtk.Box, Gtk.Label]] = []
         self._selected_idx: int | None = None
         self._navigated: bool = False
         self._active_special_short: str = ""
@@ -743,11 +732,8 @@ class WorkspaceHUD:
                 badge_classes.append("ws-badge-active")
             badge_lbl = self._make_label(badge_text, badge_classes)
             ws_hdr.pack_start(badge_lbl, False, False, 0)
-            status_lbl = self._make_label("ACTIVE" if is_curr else "", ["ws-now"])
-            if is_curr or not is_special:
-                ws_hdr.pack_start(status_lbl, False, False, 0)
             if not is_special:
-                self._normal_ws_widgets.append((sec, badge_lbl, status_lbl, is_curr))
+                self._normal_ws_widgets.append((sec, badge_lbl))
             sec.pack_start(ws_hdr, False, False, 0)
 
             # Sort entries cleanly: natural visual top-left order (at[1], at[0]).
@@ -789,26 +775,17 @@ class WorkspaceHUD:
             self.card.pack_start(sec, False, False, 0)
 
     def _apply_selection_styles(self) -> None:
-        for i, (sec, badge_lbl, status_lbl, is_curr) in enumerate(self._normal_ws_widgets):
+        for i, (sec, badge_lbl) in enumerate(self._normal_ws_widgets):
             is_sel = self._selected_idx == i
             sec_ctx = sec.get_style_context()
             badge_ctx = badge_lbl.get_style_context()
-            status_ctx = status_lbl.get_style_context()
 
             if is_sel:
                 sec_ctx.add_class("ws-active")
                 badge_ctx.add_class("ws-badge-active")
-                status_ctx.remove_class("ws-now-muted")
-                status_lbl.set_text("ACTIVE" if is_curr else "")
             else:
                 sec_ctx.remove_class("ws-active")
                 badge_ctx.remove_class("ws-badge-active")
-                if is_curr:
-                    status_ctx.add_class("ws-now-muted")
-                    status_lbl.set_text("ACTIVE")
-                else:
-                    status_ctx.remove_class("ws-now-muted")
-                    status_lbl.set_text("")
 
     def step_selection(self, delta: int) -> None:
         if not self._visible or not self._normal_ws_names:
