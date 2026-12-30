@@ -80,8 +80,20 @@ hl.bind("SUPER + SHIFT + k", function()
     hl.dispatch(hl.dsp.window.resize({ x = 0, y = 800, relative = true }))
     hl.dispatch(hl.dsp.window.move({ x = 0, y = 400, relative = true }))
 end)
-hl.bind("SUPER + TAB", hl.dsp.window.cycle_next({ next = true }))
-hl.bind("SUPER + SHIFT + TAB", hl.dsp.window.cycle_next({ next = false }))
+hl.bind("SUPER + TAB", function()
+    if workspace_hud_visible then
+        hl.dispatch(hl.dsp.exec_cmd("~/.config/hypr/scripts/workspace-hud-ctl next"))
+    else
+        hl.dispatch(hl.dsp.window.cycle_next({ next = true }))
+    end
+end)
+hl.bind("SUPER + SHIFT + TAB", function()
+    if workspace_hud_visible then
+        hl.dispatch(hl.dsp.exec_cmd("~/.config/hypr/scripts/workspace-hud-ctl prev"))
+    else
+        hl.dispatch(hl.dsp.window.cycle_next({ next = false }))
+    end
+end)
 hl.bind("SUPER + 1", hl.dsp.focus({ workspace = "1" }))
 hl.bind("SUPER + 2", hl.dsp.focus({ workspace = "2" }))
 hl.bind("SUPER + 3", hl.dsp.focus({ workspace = "3" }))

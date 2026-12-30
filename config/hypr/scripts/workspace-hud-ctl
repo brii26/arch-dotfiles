@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Ultra-fast show/hide trigger for the persistent Hyprland Workspace HUD.
+# Ultra-fast controller for the persistent Hyprland Workspace HUD.
 set -u
 
 RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp}"
@@ -15,9 +15,12 @@ fi
 
 if [[ -n "$pid" && "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null && [[ -p "$FIFO_FILE" ]]; then
     case "$ACTION" in
-        show) printf 's' > "$FIFO_FILE" ;;
-        hide) printf 'h' > "$FIFO_FILE" ;;
-        quit) printf 'q' > "$FIFO_FILE" ;;
+        show)   printf 's' > "$FIFO_FILE" ;;
+        hide)   printf 'h' > "$FIFO_FILE" ;;
+        next)   printf 'n' > "$FIFO_FILE" ;;
+        prev)   printf 'p' > "$FIFO_FILE" ;;
+        cancel) printf 'x' > "$FIFO_FILE" ;;
+        quit)   printf 'q' > "$FIFO_FILE" ;;
     esac
     exit 0
 fi

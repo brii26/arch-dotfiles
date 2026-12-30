@@ -116,10 +116,10 @@ DEFAULT_TOKENS: dict[str, str] = {
 }
 
 
-def hypr_ipc_json(command: str) -> Any:
+def hypr_ipc_raw(command: str) -> str:
     sig = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE")
     if not sig:
-        return None
+        return ""
     sock_path = RUNTIME_DIR / "hypr" / sig / ".socket.sock"
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
         s.settimeout(0.5)
@@ -131,8 +131,12 @@ def hypr_ipc_json(command: str) -> Any:
             if not data:
                 break
             chunks.append(data)
-    raw = b"".join(chunks).decode("utf-8", errors="replace")
-    return json.loads(raw)
+    return b"".join(chunks).decode("utf-8", errors="replace")
+
+
+def hypr_ipc_json(command: str) -> Any:
+    raw = hypr_ipc_raw(command)
+    return json.loads(raw) if raw else None
 
 
 def parse_theme_tokens() -> dict[str, str]:
@@ -309,6 +313,10 @@ window,
     letter-spacing: 0.6px;
 }}
 
+.ws-now.ws-now-muted {{
+    color: {tokens['on_surface_variant']};
+}}
+
 .ws-divider {{
     margin: 6px 0 8px 0;
     border-top: 1px solid #1d1f27;
@@ -415,6 +423,14 @@ class WorkspaceHUD:
         self.card.get_style_context().add_class("hud-card")
         self.win.add(self.card)
 
+        # Navigation state while HUD is held open (numbered workspaces only; special workspaces skipped).
+        self._normal_ws_names: list[str] = []
+        self._normal_ws_widgets: list[tuple[Gtk.Box, Gtk.Label, Gtk.Label, bool]] = []
+        self._selected_idx: int | None = None
+        self._navigated: bool = False
+        self._active_special_short: str = ""
+        self._visible: bool = False
+
     def _reload_theme_css(self, force: bool = False) -> None:
         try:
             mtime = THEME_CSS_PATH.stat().st_mtime
@@ -467,6 +483,11 @@ class WorkspaceHUD:
     def _rebuild_content(self) -> None:
         self._reload_theme_css()
         self._clear_card()
+        self._normal_ws_names = []
+        self._normal_ws_widgets = []
+        self._selected_idx = None
+        self._navigated = False
+        self._active_special_short = ""
 
         try:
             clients = hypr_ipc_json("j/clients") or []
@@ -482,6 +503,8 @@ class WorkspaceHUD:
         if focused_mon:
             sp = focused_mon.get("specialWorkspace") or {}
             active_special_name = str(sp.get("name") or "")
+        if active_special_name.startswith("special:"):
+            self._active_special_short = active_special_name.removeprefix("special:")
 
         focused_addr = ""
         try:
@@ -537,6 +560,9 @@ class WorkspaceHUD:
         sections: list[tuple[str, bool, bool, list[dict[str, Any]]]] = []
         for _, (ws_name, items) in sorted_normal:
             is_curr = (not active_special_name) and (ws_name == active_normal_name)
+            if ws_name == active_normal_name and not active_special_name:
+                self._selected_idx = len(self._normal_ws_names)
+            self._normal_ws_names.append(ws_name)
             sections.append((ws_name, False, is_curr, items))
         for ws_name, items in sorted_special:
             short = ws_name.removeprefix("special:")
@@ -567,9 +593,13 @@ class WorkspaceHUD:
                 badge_classes.append("ws-badge-special-active" if is_curr else "ws-badge-special")
             elif is_curr:
                 badge_classes.append("ws-badge-active")
-            ws_hdr.pack_start(self._make_label(badge_text, badge_classes), False, False, 0)
-            if is_curr:
-                ws_hdr.pack_start(self._make_label("ACTIVE", ["ws-now"]), False, False, 0)
+            badge_lbl = self._make_label(badge_text, badge_classes)
+            ws_hdr.pack_start(badge_lbl, False, False, 0)
+            status_lbl = self._make_label("ACTIVE" if is_curr else "", ["ws-now"])
+            if is_curr or not is_special:
+                ws_hdr.pack_start(status_lbl, False, False, 0)
+            if not is_special:
+                self._normal_ws_widgets.append((sec, badge_lbl, status_lbl, is_curr))
             sec.pack_start(ws_hdr, False, False, 0)
 
             # Sort entries cleanly: focused first or natural visual top-left order (at[1], at[0]).
@@ -610,14 +640,68 @@ class WorkspaceHUD:
 
             self.card.pack_start(sec, False, False, 0)
 
+    def _apply_selection_styles(self) -> None:
+        for i, (sec, badge_lbl, status_lbl, is_curr) in enumerate(self._normal_ws_widgets):
+            is_sel = self._selected_idx == i
+            sec_ctx = sec.get_style_context()
+            badge_ctx = badge_lbl.get_style_context()
+            status_ctx = status_lbl.get_style_context()
+
+            if is_sel:
+                sec_ctx.add_class("ws-active")
+                badge_ctx.add_class("ws-badge-active")
+                status_ctx.remove_class("ws-now-muted")
+                status_lbl.set_text("ACTIVE" if (is_curr and not self._navigated) else "→ GO")
+            else:
+                sec_ctx.remove_class("ws-active")
+                badge_ctx.remove_class("ws-badge-active")
+                if is_curr:
+                    status_ctx.add_class("ws-now-muted")
+                    status_lbl.set_text("ACTIVE")
+                else:
+                    status_ctx.remove_class("ws-now-muted")
+                    status_lbl.set_text("")
+
+    def step_selection(self, delta: int) -> None:
+        if not self._visible or not self._normal_ws_names:
+            return
+        count = len(self._normal_ws_names)
+        if self._selected_idx is None:
+            self._selected_idx = 0 if delta >= 0 else count - 1
+        else:
+            self._selected_idx = (self._selected_idx + delta) % count
+        self._navigated = True
+        self._apply_selection_styles()
+        self.win.resize(1, 1)
+
     def show_hud(self) -> None:
         self._rebuild_content()
+        self._visible = True
         self.win.show_all()
         # Shrink/expand dynamically to fit current active workspaces cleanly.
         self.win.resize(1, 1)
 
-    def hide_hud(self) -> None:
+    def hide_hud(self, commit: bool = True) -> None:
+        target_ws = ""
+        special_to_close = ""
+        if commit and self._visible and self._navigated and self._selected_idx is not None:
+            if 0 <= self._selected_idx < len(self._normal_ws_names):
+                target_ws = self._normal_ws_names[self._selected_idx]
+                special_to_close = self._active_special_short
+
+        self._visible = False
+        self._navigated = False
         self.win.hide()
+
+        if target_ws:
+            try:
+                if special_to_close:
+                    escaped_sp = special_to_close.replace("\\", "\\\\").replace('"', '\\"')
+                    hypr_ipc_raw(f'dispatch hl.dsp.workspace.toggle_special("{escaped_sp}")')
+                escaped_ws = target_ws.replace("\\", "\\\\").replace('"', '\\"')
+                hypr_ipc_raw(f'dispatch hl.dsp.focus({{ workspace = "{escaped_ws}" }})')
+            except Exception:
+                pass
 
 
 def acquire_single_instance() -> Any:
@@ -653,13 +737,17 @@ def main() -> int:
         if b"q" in data:
             Gtk.main_quit()
             return False
-        for byte in reversed(data):
+        for byte in data:
             if byte == ord("s"):
                 hud.show_hud()
-                break
-            if byte == ord("h"):
-                hud.hide_hud()
-                break
+            elif byte == ord("n"):
+                hud.step_selection(1)
+            elif byte == ord("p"):
+                hud.step_selection(-1)
+            elif byte == ord("h"):
+                hud.hide_hud(commit=True)
+            elif byte == ord("x"):
+                hud.hide_hud(commit=False)
         return True
 
     GLib.io_add_watch(fifo_fd, GLib.IO_IN, on_fifo_readable)
